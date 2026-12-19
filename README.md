@@ -1,10 +1,10 @@
-# httpSMS — Self-hosted SMS Gateway
+# Aghazjah SMS Gateway
 
-This repository contains a privately maintained, self-hosted deployment of **httpSMS**. It connects an Android phone to a server so the phone's SIM can send and receive SMS through an HTTP API.
+Aghazjah SMS Gateway is a self-hosted service that connects an Android phone to a server so the phone's SIM can send and receive SMS through an authenticated HTTP API.
 
-The current goal is to operate the service under our own infrastructure and later integrate it with MenuMania as an additional SMS channel. It is not yet configured for production use.
+This deployment is based on the upstream **httpSMS** project. The product and deployment are being prepared under the **Aghazjah** identity. It is not yet configured or approved for production use.
 
-## Project components
+## Components
 
 | Component | Technology | Purpose |
 | --- | --- | --- |
@@ -13,22 +13,23 @@ The current goal is to operate the service under our own infrastructure and late
 | `android/` | Kotlin, Android SDK, Firebase Cloud Messaging | Receives server notifications and uses the phone's SIM for SMS |
 | `tests/` | Go, Docker Compose | API and end-to-end integration tests |
 
-## Message flow
+## How message delivery works
 
-1. A trusted client sends a request to the API.
-2. The API queues the outgoing message and notifies the registered Android phone through Firebase Cloud Messaging (FCM).
-3. The Android app retrieves the message and sends it through the selected SIM.
+1. An authorized client submits an SMS request to the Aghazjah API.
+2. The API queues the message and sends a Firebase Cloud Messaging (FCM) notification to the registered Android phone.
+3. The Android app retrieves the queued message and sends it through the selected SIM.
 4. The app reports the result to the API.
-5. Incoming SMS messages can be forwarded to a configured webhook.
+5. Incoming SMS messages can be forwarded to an authorized webhook.
 
-The Android phone, SIM card, network connectivity and Android permissions are required for SMS delivery. FCM is used for device notification; it is not the SMS carrier.
+The phone, SIM card, mobile network and Android permissions are required for SMS delivery. FCM only wakes/notifies the Android app; it is not the SMS carrier.
 
-## Repository status
+## Deployment status
 
-- The upstream source and Git history have been copied into this private repository.
-- Self-hosted Firebase, domain, email, deployment and production settings still need to be configured.
-- The CI workflow validates code and tests only. It does not deploy to any external service.
-- No production APK or server deployment is currently declared ready.
+- The upstream source and Git history are preserved in this repository.
+- Product-facing web and Android labels are being prepared for Aghazjah.
+- Firebase, domains, email, server deployment and production settings still require operator-owned configuration.
+- CI currently validates API integration tests and the web application. It does not deploy services or publish an APK.
+- No production server or release APK is declared ready.
 
 ## Local development
 
@@ -38,69 +39,85 @@ The Android phone, SIM card, network connectivity and Android permissions are re
 - Docker Engine and Docker Compose
 - Go version compatible with `api/go.mod` and `tests/go.mod`
 - Node.js and pnpm versions compatible with `web/package.json`
-- Android Studio and the Android SDK for Android development
+- Android Studio and Android SDK for Android development
 
-### Run the backend and web interface
+### Start API and Web locally
 
-1. Create local environment files from the provided examples:
+1. Create local environment files:
 
    ```bash
    cp api/.env.docker api/.env
    cp web/.env.docker web/.env
    ```
 
-2. Review the values in both files. Set your own Firebase service-account credentials, SMTP settings and other integrations where required. Do not commit real credentials.
-
+2. Review the values. Use only Firebase credentials and service accounts owned by the operator. Never commit real credentials.
 3. Start the stack:
 
    ```bash
    docker compose up --build
    ```
 
-The default local endpoints are:
+Default local endpoints:
 
 - Web: `http://localhost:3000`
 - API: `http://localhost:8000`
 
 ### Firebase and Android setup
 
-FCM is required to wake the Android app when the API has an outgoing message.
+FCM is required to notify the Android app when the API has an outgoing message.
 
-1. Create and configure a Firebase project that you control.
-2. Enable Firebase Cloud Messaging and the authentication methods required by your deployment.
-3. Register an Android application using the package name `com.httpsms`.
-4. Download that project's `google-services.json` and place it at `android/app/google-services.json`. This file is intentionally excluded from Git.
-5. Configure the matching Firebase web settings in your local `web/.env` and the service-account credentials in `api/.env`.
-6. Build the Android app from the `android/` directory:
+1. Create a Firebase project controlled by Aghazjah.
+2. Enable Firebase Cloud Messaging and the authentication methods required by the deployment.
+3. Register an Android application using the current package ID `com.httpsms`. This package ID is intentionally retained for compatibility; changing it requires a separate migration and Firebase re-registration.
+4. Download the matching `google-services.json` and place it at `android/app/google-services.json`. This real file is ignored by Git.
+5. Configure matching Firebase Web SDK values in `web/.env` and the Firebase service-account credentials in `api/.env`.
+6. Build a local debug APK:
 
    ```bash
+   cd android
    ./gradlew assembleDebug
    ```
 
-Never use credentials belonging to the upstream service or another operator.
+The output is normally `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-### System user
+Never use Firebase credentials belonging to the upstream project or another operator.
 
-The API's asynchronous event processing requires a system user. Configure `EVENTS_QUEUE_USER_ID` and `EVENTS_QUEUE_USER_API_KEY` in `api/.env`, create the matching user record in the database, and restart the API. Use unique credentials generated for your own deployment.
+### Planned APK delivery workflow
+
+The intended build and installation process is:
+
+1. GitHub Actions builds a debug APK from the approved Aghazjah branch.
+2. Actions publishes the APK as a short-lived workflow artifact for testing.
+3. The operator downloads and installs it on the designated Android phone, then verifies registration, FCM, SIM selection, sending and receiving.
+4. After the real Firebase configuration and tests are stable, a separate signed release build is produced using an Aghazjah-owned Android signing key stored only in GitHub Secrets.
+5. Release APKs are published as versioned GitHub Releases. Signing keys and Firebase credentials are never committed.
+
+The Android artifact workflow is planned but is not yet enabled. The current CI does not build or distribute APKs.
+
+### API system user
+
+The API's asynchronous event processing requires a system user. Configure `EVENTS_QUEUE_USER_ID` and `EVENTS_QUEUE_USER_API_KEY` in `api/.env`, create the matching user record in the database, and restart the API. Generate unique credentials for this deployment.
 
 ## Tests
 
-The integration suite runs against disposable services in Docker. See [tests/README.md](tests/README.md) for prerequisites, test data, setup and teardown commands.
+The integration suite uses disposable Docker services. See [tests/README.md](tests/README.md) for prerequisites, test data, setup and teardown.
 
-The repository CI workflow runs the integration tests and validates the web application on pushes and pull requests targeting `main`. CI does not deploy the API, web app or Android APK.
+The CI workflow runs API integration tests and validates the web application. It is validation-only and does not deploy the API, web app or Android APK.
 
-## Configuration and security
+## Security and operations
 
 - Keep real `.env` files, Firebase service-account JSON, Android `google-services.json`, signing keys and API keys out of Git.
 - Replace all example credentials and endpoints before deployment.
 - Use HTTPS for public endpoints and restrict API access with unique credentials.
+- Restrict who can create API keys and access SMS content.
+- Review database backups, retention, rate limits, webhook authentication and logs before production use.
 - Do not expose the Android phone's SMS permissions or API keys to untrusted users.
-- Review database backups, retention, rate limits and webhook authentication before production use.
 
-## Maintenance and attribution
+## Attribution and license
 
-**Maintainer of this private deployment:** Saber Gohardehi.
+**Product/deployment identity:** Aghazjah  
+**Local maintainer:** Saber Gohardehi
 
-This repository is based on [NdoleStudio/httpsms](https://github.com/NdoleStudio/httpsms). The upstream project and its contributors retain their original authorship and copyright. Changes made in this repository are maintained separately; upstream notices and the original commit history are preserved.
+This repository is based on [NdoleStudio/httpsms](https://github.com/NdoleStudio/httpsms). The upstream project and its contributors retain their original authorship and copyright. The upstream source history and required notices are preserved. Local modifications are maintained separately and must not be represented as original upstream work.
 
-This project is distributed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) for the complete license text. Modifications and network use must comply with the license, including its applicable source-availability requirements.
+This project is distributed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE). Modifications and network use must comply with the license, including applicable source-availability requirements.
