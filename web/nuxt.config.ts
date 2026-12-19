@@ -23,10 +23,10 @@ export default defineNuxtConfig({
   css: ['vuetify/styles', 'v-phone-input/styles'],
 
   site: {
-    url: process.env.APP_URL || 'https://httpsms.com',
+    url: process.env.APP_URL || 'http://localhost:3000',
     name: process.env.APP_NAME || 'httpSMS',
     description:
-      'Turn your Android phone into an SMS gateway. Send and receive text messages worldwide with a simple HTTP API — no SMS provider or short code required.',
+      'Self-hosted SMS gateway using an Android phone and its SIM card.',
     defaultLocale: 'en',
   },
 
@@ -122,15 +122,15 @@ export default defineNuxtConfig({
       },
       apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8000',
       clientVersion: process.env.GITHUB_RUN_ID || 'dev',
-      appUrl: process.env.APP_URL || 'https://httpsms.com',
+      appUrl: process.env.APP_URL || 'http://localhost:3000',
       appName: process.env.APP_NAME || 'HTTP SMS',
       appGithubUrl:
-        process.env.APP_GITHUB_URL || 'https://github.com/NdoleStudio/httpsms',
+        process.env.APP_GITHUB_URL || 'https://github.com/sabergohardehi/httpsms',
       appDocumentationUrl:
-        process.env.APP_DOCUMENTATION_URL || 'https://docs.httpsms.com',
+        process.env.APP_DOCUMENTATION_URL || '',
       appDownloadUrl:
-        process.env.APP_DOWNLOAD_URL || 'https://apk.httpsms.com/HttpSms.apk',
-      appEnv: process.env.APP_ENV || 'production',
+        process.env.APP_DOWNLOAD_URL || '',
+      appEnv: process.env.APP_ENV || 'development',
       checkoutUrl: process.env.CHECKOUT_URL || '',
       enterpriseCheckoutUrl: process.env.ENTERPRISE_CHECKOUT_URL || '',
       cloudflareTurnstileSiteKey:
@@ -170,15 +170,10 @@ export default defineNuxtConfig({
   app: {
     head: {
       titleTemplate: '%s',
-      title: 'Convert your android phone into an SMS gateway - httpSMS',
+      title: 'httpSMS — Self-hosted SMS gateway',
       htmlAttrs: { lang: 'en' },
       script: [
         { src: '/integrations.js', async: true, defer: true },
-        {
-          src: 'https://lmsqueezy.com/affiliate.js',
-          async: true,
-          defer: true,
-        },
         {
           src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
         },
@@ -192,11 +187,9 @@ export default defineNuxtConfig({
             'Use your android phone to send and receive SMS messages using a simple HTTP API.',
         },
         { name: 'format-detection', content: 'telephone=no' },
-        { name: 'twitter:site', content: '@NdoleStudio' },
-        { name: 'twitter:card', content: 'summary_large_image' },
         {
           property: 'og:title',
-          content: 'Convert your android phone into an SMS gateway - httpSMS',
+          content: 'httpSMS — Self-hosted SMS gateway',
         },
         {
           property: 'og:description',
@@ -205,7 +198,7 @@ export default defineNuxtConfig({
         },
         {
           property: 'og:image',
-          content: 'https://httpsms.com/header.png',
+          content: '',
         },
       ],
       link: [{ rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' }],
