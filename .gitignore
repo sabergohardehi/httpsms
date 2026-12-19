@@ -19,3 +19,4 @@ SECURITY_AUDIT_REPORT.md
 skills-lock.json
 .worktrees/
 docs/superpowers
+\n# Operator-specific Firebase configuration\nandroid/app/google-services.json\n
