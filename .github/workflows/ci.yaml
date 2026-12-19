@@ -118,3 +118,57 @@ jobs:
         if: always()
         working-directory: ./tests
         run: docker compose down -v
+
+  build-web:
+    name: Build and Validate Web
+    needs: integration-tests
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: ./web
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Set Up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.18"
+
+      - name: Set Up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.11.0
+
+      - name: Install Web Dependencies
+        run: pnpm install --trust-lockfile
+
+      - name: Lint Web
+        run: pnpm lint
+
+      - name: Run Web Tests
+        run: pnpm test
+
+      - name: Build Web
+        env:
+          API_BASE_URL: http://localhost:8000
+          APP_URL: http://localhost:3000
+          APP_NAME: httpSMS
+          APP_GITHUB_URL: https://github.com/sabergohardehi/httpsms
+          APP_DOCUMENTATION_URL: ""
+          APP_DOWNLOAD_URL: ""
+          APP_ENV: development
+          FIREBASE_API_KEY: ""
+          FIREBASE_AUTH_DOMAIN: ""
+          FIREBASE_PROJECT_ID: ""
+          FIREBASE_STORAGE_BUCKET: ""
+          FIREBASE_MESSAGING_SENDER_ID: ""
+          FIREBASE_APP_ID: ""
+          FIREBASE_MEASUREMENT_ID: ""
+          CLOUDFLARE_TURNSTILE_SITE_KEY: ""
+          PUSHER_KEY: ""
+          PUSHER_CLUSTER: ""
+        run: pnpm run generate
+
+      - name: Check Generated Homepage
+        run: node --test tests/generated-homepage.test.mjs
