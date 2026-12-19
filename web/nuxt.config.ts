@@ -24,9 +24,9 @@ export default defineNuxtConfig({
 
   site: {
     url: process.env.APP_URL || 'http://localhost:3000',
-    name: process.env.APP_NAME || 'httpSMS',
+    name: process.env.APP_NAME || 'Aghazjah',
     description:
-      'Self-hosted SMS gateway using an Android phone and its SIM card.',
+      'Aghazjah self-hosted SMS gateway using an Android phone and its SIM card.',
     defaultLocale: 'en',
   },
 
@@ -123,13 +123,11 @@ export default defineNuxtConfig({
       apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8000',
       clientVersion: process.env.GITHUB_RUN_ID || 'dev',
       appUrl: process.env.APP_URL || 'http://localhost:3000',
-      appName: process.env.APP_NAME || 'HTTP SMS',
+      appName: process.env.APP_NAME || 'Aghazjah',
       appGithubUrl:
         process.env.APP_GITHUB_URL || 'https://github.com/sabergohardehi/httpsms',
-      appDocumentationUrl:
-        process.env.APP_DOCUMENTATION_URL || '',
-      appDownloadUrl:
-        process.env.APP_DOWNLOAD_URL || '',
+      appDocumentationUrl: process.env.APP_DOCUMENTATION_URL || '',
+      appDownloadUrl: process.env.APP_DOWNLOAD_URL || '',
       appEnv: process.env.APP_ENV || 'development',
       checkoutUrl: process.env.CHECKOUT_URL || '',
       enterpriseCheckoutUrl: process.env.ENTERPRISE_CHECKOUT_URL || '',
@@ -170,7 +168,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       titleTemplate: '%s',
-      title: 'httpSMS — Self-hosted SMS gateway',
+      title: 'Aghazjah — SMS Gateway',
       htmlAttrs: { lang: 'en' },
       script: [
         { src: '/integrations.js', async: true, defer: true },
@@ -184,17 +182,17 @@ export default defineNuxtConfig({
         {
           name: 'description',
           content:
-            'Use your android phone to send and receive SMS messages using a simple HTTP API.',
+            'Aghazjah connects an Android phone to a self-hosted API for sending and receiving SMS.',
         },
         { name: 'format-detection', content: 'telephone=no' },
         {
           property: 'og:title',
-          content: 'httpSMS — Self-hosted SMS gateway',
+          content: 'Aghazjah — SMS Gateway',
         },
         {
           property: 'og:description',
           content:
-            'Use your android phone to send and receive SMS messages using a simple HTTP API.',
+            'Aghazjah connects an Android phone to a self-hosted API for sending and receiving SMS.',
         },
         {
           property: 'og:image',
