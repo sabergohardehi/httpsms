@@ -153,7 +153,7 @@ jobs:
         env:
           API_BASE_URL: http://localhost:8000
           APP_URL: http://localhost:3000
-          APP_NAME: httpSMS
+          APP_NAME: Aghazjah
           APP_GITHUB_URL: https://github.com/sabergohardehi/httpsms
           APP_DOCUMENTATION_URL: ""
           APP_DOWNLOAD_URL: ""
