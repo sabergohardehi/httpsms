@@ -1,10 +1,16 @@
 # Repository instructions
 
-This repository is a privately maintained self-hosted deployment based on the upstream httpSMS project. Preserve upstream copyright and license notices. Clearly identify local modifications; never claim upstream code as original work.
+This repository contains the Aghazjah self-hosted SMS gateway edition based on the upstream httpSMS project. Preserve upstream copyright and license notices. Clearly identify local modifications; never claim upstream code as original work.
+
+## Product identity and compatibility
+
+- Product-facing web and Android labels use **Aghazjah**.
+- The current Android application ID and Kotlin namespace remain `com.httpsms` for compatibility. Do not rename them without a dedicated migration issue covering Firebase registration, app upgrades, signing and existing installations.
+- The repository CI is validation-only. It must not deploy to external services or publish a production release.
 
 ## Monorepo
 
-- `api/`: Go 1.27 module using Fiber v3, GORM, CockroachDB/PostgreSQL-compatible storage, MongoDB, Redis, Firebase Cloud Messaging and event-driven services.
+- `api/`: Go module using Fiber v3, GORM, CockroachDB/PostgreSQL-compatible storage, MongoDB, Redis, Firebase Cloud Messaging and event-driven services.
 - `web/`: Nuxt 4, Vue 3, TypeScript, Vuetify 4, Pinia and pnpm.
 - `android/`: Native Kotlin Android application. It uses Firebase Cloud Messaging to receive wake-up notifications and Android SMS APIs to send/receive messages through the phone's SIM.
 - `tests/`: Go integration and end-to-end tests, Docker Compose dependencies, WireMock and a URL-backed phone-gateway emulator.
@@ -15,10 +21,11 @@ This repository is a privately maintained self-hosted deployment based on the up
 2. Keep changes scoped. Do not perform broad dependency upgrades or rename module/package identifiers without a dedicated issue.
 3. Never commit secrets, real API keys, Firebase service-account files, Android `google-services.json`, signing keys or production environment files.
 4. Do not restore upstream production endpoints, cloud project IDs, billing links, affiliate scripts, telemetry DSNs or deployment credentials.
-5. The CI workflow is validation-only. Do not add deployment steps or connect this repository to upstream production services without a separate approved task.
+5. Keep CI validation-only unless a separately approved workflow is explicitly scoped. Never deploy or publish a production release automatically.
 6. Keep the existing AGPL-3.0 license and all required upstream attribution. Record local changes under the local maintainer's name without overwriting original authorship.
 7. Do not change database schemas or migrations without reviewing compatibility and backup implications.
 8. Add or update tests for behavior changes. Explain any tests that cannot be run.
+9. Preserve the existing SMS provider in MenuMania; the Aghazjah gateway is initially an independent service and later an additional provider with fallback.
 
 ## Useful commands
 
@@ -50,21 +57,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-An operator-owned Firebase project and `android/app/google-services.json` are required for a working FCM build. Do not substitute upstream credentials.
-
-### Integration tests
-
-```bash
-cd tests
-bash generate-firebase-credentials.sh firebase-credentials.json
-bash generate-adapter-certificates.sh certs
-export FIREBASE_CREDENTIALS=$(jq -c . firebase-credentials.json)
-docker compose up -d --build --wait
-docker compose wait seed
-sleep 2
-go test -v -timeout 300s ./...
-docker compose down -v
-```
+An Aghazjah-owned Firebase project and `android/app/google-services.json` are required for a working FCM build. Do not substitute upstream credentials.
 
 ## Architecture notes
 
