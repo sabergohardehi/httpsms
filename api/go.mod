@@ -13,7 +13,7 @@ require (
 	github.com/NdoleStudio/lemonsqueezy-go v1.3.2
 	github.com/NdoleStudio/plunk-go v0.1.0
 	github.com/NdoleStudio/stacktrace v1.1.0
-	github.com/alicebob/miniredis/v2 v2.35.0
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/avast/retry-go/v5 v5.0.0
 	github.com/axiomhq/axiom-go v0.41.0
 	github.com/carlmjohnson/requests v0.26.3
