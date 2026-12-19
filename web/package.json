@@ -60,7 +60,7 @@
     "stylelint": "^17.16.0",
     "stylelint-config-recommended-vue": "^1.6.1",
     "stylelint-config-standard": "^40.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vue-tsc": "^3.3.14",
     "vuetify-nuxt-module": "^0.19.5"
