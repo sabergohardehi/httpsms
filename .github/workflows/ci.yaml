@@ -18,7 +18,7 @@ concurrency:
 jobs:
   integration-tests:
     name: Run Integration Tests
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
@@ -122,7 +122,7 @@ jobs:
   build-web:
     name: Build and Validate Web
     needs: integration-tests
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: ./web
