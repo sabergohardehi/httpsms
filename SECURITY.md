@@ -1,13 +1,11 @@
 # Security Policy
 
-## Supported Versions
+## Supported version
 
-As of today, I only support the latest version of httpSMS in the `main` branch of github. Please make sure you stay up-to-date.
+The maintained version is the `main` branch of this private deployment.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| main    | :white_check_mark: |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Do not publish exploitable details in a public issue. Use GitHub's private vulnerability reporting feature for this repository when available. If private reporting is unavailable, contact the repository owner privately through GitHub and include a concise description and reproduction steps.
 
-Please report severe security issues privately via arnold@httpsms.com or by sending me a private message on [Discord](https://discord.gg/kGk8HVqeEZ).
+Do not include real credentials, phone numbers, message contents or other personal data in reports.
