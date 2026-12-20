@@ -14,6 +14,7 @@ type Request struct {
 	From        string
 	To          string
 	Content     string
+	RequestID   string
 	Attachments []string
 	Encrypted   bool
 	SendAt      *time.Time
@@ -54,6 +55,7 @@ func CanonicalBytes(request Request) ([]byte, error) {
 		From        string    `json:"from"`
 		To          string    `json:"to"`
 		Content     string    `json:"content"`
+		RequestID   string    `json:"request_id"`
 		Attachments []string  `json:"attachments"`
 		Encrypted   bool      `json:"encrypted"`
 		SendAt      *string   `json:"send_at"`
@@ -62,6 +64,7 @@ func CanonicalBytes(request Request) ([]byte, error) {
 		From:        request.From,
 		To:          request.To,
 		Content:     request.Content,
+		RequestID:   request.RequestID,
 		Attachments: request.Attachments,
 		Encrypted:   request.Encrypted,
 		SendAt:      sendAt,
