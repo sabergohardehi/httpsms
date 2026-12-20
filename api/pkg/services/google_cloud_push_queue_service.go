@@ -13,6 +13,8 @@ import (
 	"github.com/NdoleStudio/httpsms/pkg/telemetry"
 	"github.com/NdoleStudio/stacktrace"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type googlePushQueue struct {
@@ -62,6 +64,7 @@ func (queue *googlePushQueue) enqueueImpl(ctx context.Context, task *PushQueueTa
 	req := &cloudtaskspb.CreateTaskRequest{
 		Parent: queue.queueConfig.Name,
 		Task: &cloudtaskspb.Task{
+			Name: queue.taskName(task.Name),
 			MessageType: &cloudtaskspb.Task_HttpRequest{
 				HttpRequest: &cloudtaskspb.HttpRequest{
 					Headers:    headers,
@@ -81,8 +84,11 @@ func (queue *googlePushQueue) enqueueImpl(ctx context.Context, task *PushQueueTa
 
 	queueTask, err := queue.client.CreateTask(requestCtx, req)
 	if err != nil {
-		ctxLogger.Error(stacktrace.Propagatef(err, "cannot schedule task [%s] to URL [%s]", string(task.Body), task.URL))
-		return queueID, queue.tracer.WrapErrorSpan(span, stacktrace.Propagatef(err, "cannot schedule task [%s] to URL [%s]", string(task.Body), task.URL))
+		if status.Code(err) == codes.AlreadyExists && task.Name != "" {
+			return req.Task.Name, nil
+		}
+		ctxLogger.Error(stacktrace.Propagatef(err, "cannot schedule queue task [%s]", task.Name))
+		return queueID, queue.tracer.WrapErrorSpan(span, stacktrace.Propagatef(err, "cannot schedule queue task [%s]", task.Name))
 	}
 
 	ctxLogger.Info(fmt.Sprintf(
@@ -93,6 +99,13 @@ func (queue *googlePushQueue) enqueueImpl(ctx context.Context, task *PushQueueTa
 	))
 
 	return queueTask.Name, nil
+}
+
+func (queue *googlePushQueue) taskName(name string) string {
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/tasks/%s", queue.queueConfig.Name, name)
 }
 
 func (queue *googlePushQueue) httpMethodToProtoHTTPMethod(httpMethod string) cloudtaskspb.HttpMethod {
