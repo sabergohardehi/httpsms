@@ -56,7 +56,7 @@ func (worker *OutboxWorker) RunOnce(ctx context.Context) (int, error) {
 		if err := worker.repository.PurgeExpiredIdempotencyRecords(ctx, now); err != nil {
 			return 0, err
 		}
-		if err := worker.repository.PurgeDeliveredOutboxEvents(ctx, now.Add(-24*time.Hour)); err != nil {
+		if err := worker.repository.PurgeEnqueuedOutboxEvents(ctx, now.Add(-24*time.Hour)); err != nil {
 			return 0, err
 		}
 		worker.lastCleanup = now
@@ -103,8 +103,8 @@ func (worker *OutboxWorker) dispatchOne(ctx context.Context, item repositories.G
 		return worker.retry(ctx, item, "queue_enqueue_failed", err)
 	}
 
-	if err = worker.repository.MarkOutboxDelivered(ctx, item.ID, worker.workerID, time.Now().UTC()); err != nil {
-		return fmt.Errorf("mark outbox event %s delivered after enqueue: %w", item.ID, err)
+	if err = worker.repository.MarkOutboxEnqueued(ctx, item.ID, worker.workerID, time.Now().UTC()); err != nil {
+		return fmt.Errorf("mark outbox event %s enqueued after Cloud Tasks accepted the task: %w", item.ID, err)
 	}
 	return nil
 }
