@@ -265,6 +265,15 @@ func (repository *gormMessageRepository) GetOutstanding(ctx context.Context, use
 	ctx, span := repository.tracer.Start(ctx)
 	defer span.End()
 
+	// An unassigned Phone API key must never be allowed to claim queued messages.
+	// Treat an empty allowlist as no access, rather than omitting the owner filter.
+	if len(phoneNumbers) == 0 {
+		return nil, repository.tracer.WrapErrorSpan(
+			span,
+			stacktrace.NewErrorWithCodef(ErrCodeNotFound, "outstanding message with ID [%s] and userID [%s] is not assigned to this phone API key", messageID, userID),
+		)
+	}
+
 	message := new(entities.Message)
 	err := crdbgorm.ExecuteTx(
 		ctx, repository.db, nil,
