@@ -41,7 +41,11 @@ func (queue *emulatorPushQueue) Enqueue(ctx context.Context, task *PushQueueTask
 	ctx, span, ctxLogger := queue.tracer.StartWithLogger(ctx, queue.logger)
 	defer span.End()
 
-	queueID = fmt.Sprintf("%s/tasks/%s", queue.config.Name, uuid.New().String())
+	taskName := task.Name
+	if taskName == "" {
+		taskName = uuid.New().String()
+	}
+	queueID = fmt.Sprintf("%s/tasks/%s", queue.config.Name, taskName)
 
 	time.AfterFunc(timeout, queue.push(*task, queueID))
 
