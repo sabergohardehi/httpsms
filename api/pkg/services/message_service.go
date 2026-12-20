@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -43,7 +44,7 @@ type MessageService struct {
 	gatewaySendConfig    *GatewaySendConfig
 }
 
-// NewMessageService creates a new MessageService
+// GatewaySendConfig configures the optional idempotent send and outbox path.
 type GatewaySendConfig struct {
 	Repository *repositories.GormGatewayIdempotencyRepository
 	EncryptionKey []byte
@@ -52,11 +53,12 @@ type GatewaySendConfig struct {
 }
 
 var (
-	ErrIdempotencyConflict = fmt.Errorf("idempotency key conflict")
-	ErrIdempotencyMessageGone = fmt.Errorf("idempotent message no longer exists")
-	ErrIdempotencyUnavailable = fmt.Errorf("idempotent sending is not configured")
+	ErrIdempotencyConflict = errors.New("idempotency key conflict")
+	ErrIdempotencyMessageGone = errors.New("idempotent message no longer exists")
+	ErrIdempotencyUnavailable = errors.New("idempotent sending is not configured")
 )
 
+// NewMessageService creates a new MessageService.
 func NewMessageService(
 	logger telemetry.Logger,
 	tracer telemetry.Tracer,
@@ -574,8 +576,8 @@ func (service *MessageService) storeIdempotentSentMessage(
 	if config == nil || config.Repository == nil || len(config.EncryptionKey) != 32 || config.EncryptionKeyVersion == "" {
 		return nil, ErrIdempotencyUnavailable
 	}
-	if params.IdempotencyRequestHash == "" {
-		return nil, fmt.Errorf("canonical idempotency request hash is required")
+	if len(params.IdempotencyKeyHash) != 64 || len(params.IdempotencyRequestHash) != 64 {
+		return nil, fmt.Errorf("idempotency key and request hashes must be SHA-256 digests")
 	}
 
 	eventID, err := uuid.Parse(event.ID())
