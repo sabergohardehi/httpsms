@@ -912,7 +912,7 @@ func (container *Container) GatewayIdempotencyRepository() *repositories.GormGat
 func (container *Container) gatewayOutboxKeyring() (map[string][]byte, []byte, string, error) {
 	encodedKey := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_B64"))
 	keyVersion := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_VERSION"))
-	if encodedKey == "" || keyVersion == "" {
+	if encodedKey == "" || keyVersion == "" || len(keyVersion) > 64 {
 		return nil, nil, "", fmt.Errorf("Gateway outbox encryption key and key version must be configured")
 	}
 	activeKey, err := base64.StdEncoding.DecodeString(encodedKey)
@@ -927,7 +927,7 @@ func (container *Container) gatewayOutboxKeyring() (map[string][]byte, []byte, s
 			return nil, nil, "", fmt.Errorf("Gateway outbox keyring must be a JSON object of version-to-Base64 keys")
 		}
 		for version, encoded := range encodedKeys {
-			if strings.TrimSpace(version) == "" {
+			if strings.TrimSpace(version) == "" || strings.TrimSpace(version) != version || len(version) > 64 {
 				return nil, nil, "", fmt.Errorf("Gateway outbox keyring contains an empty version")
 			}
 			decoded, err := base64.StdEncoding.DecodeString(encoded)
