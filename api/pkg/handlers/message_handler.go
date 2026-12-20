@@ -110,13 +110,13 @@ func (h *MessageHandler) PostSend(c fiber.Ctx) error {
 			return h.responseBadRequest(c, err)
 		}
 		requestHash, err := idempotency.HashRequest(idempotency.Request{
-			From: sanitized.From,
-			To: sanitized.To,
-			Content: sanitized.Content,
-			RequestID: sanitized.RequestID,
+			From:        sanitized.From,
+			To:          sanitized.To,
+			Content:     sanitized.Content,
+			RequestID:   sanitized.RequestID,
 			Attachments: sanitized.Attachments,
-			Encrypted: sanitized.Encrypted,
-			SendAt: sanitized.SendAt,
+			Encrypted:   sanitized.Encrypted,
+			SendAt:      sanitized.SendAt,
 		})
 		if err != nil {
 			ctxLogger.Error(stacktrace.Propagatef(err, "cannot canonicalize idempotent send request"))
