@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/NdoleStudio/httpsms/pkg/events"
+	"github.com/NdoleStudio/httpsms/pkg/idempotency"
+	"github.com/NdoleStudio/httpsms/pkg/outbox"
 	"github.com/NdoleStudio/httpsms/pkg/repositories"
 	"github.com/NdoleStudio/stacktrace"
 	cloudevents "github.com/cloudevents/sdk-go/v2"
@@ -38,9 +41,23 @@ type MessageService struct {
 	repository           repositories.MessageRepository
 	attachmentRepository repositories.AttachmentRepository
 	apiBaseURL           string
+	gatewaySendConfig    *GatewaySendConfig
 }
 
 // NewMessageService creates a new MessageService
+type GatewaySendConfig struct {
+	Repository *repositories.GormGatewayIdempotencyRepository
+	EncryptionKey []byte
+	EncryptionKeyVersion string
+	IdempotencyTTL time.Duration
+}
+
+var (
+	ErrIdempotencyConflict = fmt.Errorf("idempotency key conflict")
+	ErrIdempotencyMessageGone = fmt.Errorf("idempotent message no longer exists")
+	ErrIdempotencyUnavailable = fmt.Errorf("idempotent sending is not configured")
+)
+
 func NewMessageService(
 	logger telemetry.Logger,
 	tracer telemetry.Tracer,
@@ -49,8 +66,9 @@ func NewMessageService(
 	phoneService *PhoneService,
 	attachmentRepository repositories.AttachmentRepository,
 	apiBaseURL string,
+	gatewayConfig ...GatewaySendConfig,
 ) (s *MessageService) {
-	return &MessageService{
+	service := &MessageService{
 		logger:               logger.WithService(fmt.Sprintf("%T", s)),
 		tracer:               tracer,
 		repository:           repository,
@@ -59,6 +77,11 @@ func NewMessageService(
 		attachmentRepository: attachmentRepository,
 		apiBaseURL:           apiBaseURL,
 	}
+	if len(gatewayConfig) > 0 {
+		config := gatewayConfig[0]
+		service.gatewaySendConfig = &config
+	}
+	return service
 }
 
 // MessageGetOutstandingParams parameters for sending a new message
@@ -456,6 +479,8 @@ type MessageSendParams struct {
 	UserID            entities.UserID
 	RequestReceivedAt time.Time
 	Index             int
+	IdempotencyKeyHash string
+	IdempotencyRequestHash string
 }
 
 // SendMessage a new message
@@ -489,6 +514,10 @@ func (service *MessageService) SendMessage(ctx context.Context, params MessageSe
 	}
 	ctxLogger.Info(fmt.Sprintf("created event [%s] with id [%s] and message id [%s] and user [%s]", event.Type(), event.ID(), eventPayload.MessageID, eventPayload.UserID))
 
+	if params.IdempotencyKeyHash != "" {
+		return service.storeIdempotentSentMessage(ctx, event, eventPayload, params)
+	}
+
 	message, err := service.storeSentMessage(ctx, eventPayload)
 	if err != nil {
 		return nil, service.tracer.WrapErrorSpan(span, stacktrace.Propagatef(err, "cannot store message with id [%s]", eventPayload.MessageID))
@@ -501,6 +530,106 @@ func (service *MessageService) SendMessage(ctx context.Context, params MessageSe
 
 	ctxLogger.Info(fmt.Sprintf("[%s] event with ID [%s] dispatched succesfully for message [%s] with user [%s] and delay [%s]", event.Type(), event.ID(), eventPayload.MessageID, eventPayload.UserID, timeout))
 	return message, err
+}
+
+
+func (service *MessageService) storeIdempotentSentMessage(
+	ctx context.Context,
+	event cloudevents.Event,
+	payload events.MessageAPISentPayload,
+	params MessageSendParams,
+) (*entities.Message, error) {
+	config := service.gatewaySendConfig
+	if config == nil || config.Repository == nil || len(config.EncryptionKey) != 32 || config.EncryptionKeyVersion == "" {
+		return nil, ErrIdempotencyUnavailable
+	}
+	if params.IdempotencyRequestHash == "" {
+		return nil, fmt.Errorf("canonical idempotency request hash is required")
+	}
+
+	eventID, err := uuid.Parse(event.ID())
+	if err != nil {
+		return nil, fmt.Errorf("CloudEvent ID is not a UUID: %w", err)
+	}
+	serializedEvent, err := json.Marshal(event)
+	if err != nil {
+		return nil, fmt.Errorf("serialize outbox event: %w", err)
+	}
+	ciphertext, err := outbox.EncryptPayload(serializedEvent, config.EncryptionKey, event.ID())
+	if err != nil {
+		return nil, fmt.Errorf("encrypt outbox event: %w", err)
+	}
+
+	now := time.Now().UTC()
+	ttl := config.IdempotencyTTL
+	if ttl <= 0 {
+		ttl = 24 * time.Hour
+	}
+	message := &entities.Message{
+		ID: payload.MessageID,
+		Owner: payload.Owner,
+		Contact: payload.Contact,
+		UserID: payload.UserID,
+		Content: payload.Content,
+		Attachments: payload.Attachments,
+		RequestID: payload.RequestID,
+		SIM: payload.SIM,
+		Encrypted: payload.Encrypted,
+		ScheduledSendTime: payload.ScheduledSendTime,
+		Type: entities.MessageTypeMobileTerminated,
+		Status: entities.MessageStatusPending,
+		RequestReceivedAt: payload.RequestReceivedAt,
+		CreatedAt: now,
+		UpdatedAt: now,
+		MaxSendAttempts: payload.MaxSendAttempts,
+		OrderTimestamp: payload.RequestReceivedAt,
+	}
+	if payload.ScheduledSendTime != nil {
+		message.OrderTimestamp = *payload.ScheduledSendTime
+	}
+
+	record := repositories.GatewayIdempotencyRecord{
+		ID: uuid.New(),
+		UserID: payload.UserID,
+		KeyHash: params.IdempotencyKeyHash,
+		RequestHash: params.IdempotencyRequestHash,
+		HashVersion: 1,
+		MessageID: payload.MessageID,
+		CreatedAt: now,
+		ExpiresAt: now.Add(ttl),
+	}
+	outboxEvent := repositories.GatewayOutboxEvent{
+		ID: eventID,
+		EventType: event.Type(),
+		AggregateID: payload.MessageID,
+		PayloadCiphertext: ciphertext,
+		PayloadKeyVersion: config.EncryptionKeyVersion,
+		Status: repositories.GatewayOutboxStatusPending,
+		Attempts: 0,
+		AvailableAt: now,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	stored, err := config.Repository.Store(ctx, message, record, outboxEvent)
+	if err != nil {
+		return nil, err
+	}
+	if !stored.Created {
+		if stored.Record.RequestHash != params.IdempotencyRequestHash {
+			return nil, ErrIdempotencyConflict
+		}
+		existing, loadErr := service.repository.Load(ctx, payload.UserID, stored.Record.MessageID)
+		if loadErr != nil {
+			if repositories.ErrCodeNotFound == stacktrace.GetCode(loadErr) {
+				return nil, ErrIdempotencyMessageGone
+			}
+			return nil, fmt.Errorf("load previously idempotent message: %w", loadErr)
+		}
+		return existing, nil
+	}
+
+	return message, nil
 }
 
 // MissedCallParams parameters for sending a new message
