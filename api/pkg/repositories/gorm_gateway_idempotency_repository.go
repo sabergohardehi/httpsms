@@ -87,6 +87,7 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 
 	result := &IdempotentMessageStoreResult{}
 	err := crdbgorm.ExecuteTx(ctx, repository.db, nil, func(tx *gorm.DB) error {
+		*result = IdempotentMessageStoreResult{}
 		insert := tx.WithContext(ctx).
 			Clauses(clause.OnConflict{
 				Columns: []clause.Column{{Name: "user_id"}, {Name: "key_hash"}},
@@ -186,6 +187,7 @@ func (repository *GormGatewayIdempotencyRepository) ClaimOutboxEvents(
 
 	claimed := make([]GatewayOutboxEvent, 0, limit)
 	err := crdbgorm.ExecuteTx(ctx, repository.db, nil, func(tx *gorm.DB) error {
+		claimed = claimed[:0]
 		var events []GatewayOutboxEvent
 		err := tx.WithContext(ctx).
 			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
