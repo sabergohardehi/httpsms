@@ -15,5 +15,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "httpSMS"
+rootProject.name = "Aghazjah SMS Gateway"
 include(":app")

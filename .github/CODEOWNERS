@@ -1,2 +1,2 @@
-# Require review/approval for any changes to GitHub Actions workflows
-/.github/workflows/ @AchoArnold
+# Require review/approval for changes to GitHub Actions workflows
+/.github/workflows/ @sabergohardehi

@@ -1,146 +1,72 @@
-# Copilot Instructions for httpSMS
+# Repository instructions
 
-httpSMS is a service that turns an Android phone into an SMS gateway via an HTTP API. This is a monorepo with three components:
+This repository contains the Aghazjah self-hosted SMS gateway edition based on the upstream httpSMS project. Preserve upstream copyright and license notices. Clearly identify local modifications; never claim upstream code as original work.
 
-- **`api/`** — Go backend (Fiber, GORM, PostgreSQL)
-- **`web/`** — Nuxt 2 frontend (Vue 2, Vuetify 2, TypeScript)
-- **`android/`** — Native Android app (Kotlin)
+## Product identity and compatibility
 
-## Build, Test, and Lint Commands
+- Product-facing web and Android labels use **Aghazjah**.
+- The current Android application ID and Kotlin namespace remain `com.httpsms` for compatibility. Do not rename them without a dedicated migration issue covering Firebase registration, app upgrades, signing and existing installations.
+- The repository CI is validation-only. It must not deploy to external services or publish a production release.
 
-### API (Go)
+## Monorepo
+
+- `api/`: Go module using Fiber v3, GORM, CockroachDB/PostgreSQL-compatible storage, MongoDB, Redis, Firebase Cloud Messaging and event-driven services.
+- `web/`: Nuxt 4, Vue 3, TypeScript, Vuetify 4, Pinia and pnpm.
+- `android/`: Native Kotlin Android application. It uses Firebase Cloud Messaging to receive wake-up notifications and Android SMS APIs to send/receive messages through the phone's SIM.
+- `tests/`: Go integration and end-to-end tests, Docker Compose dependencies, WireMock and a URL-backed phone-gateway emulator.
+
+## Working rules
+
+1. Read the relevant source, tests, configuration and existing documentation before changing behavior.
+2. Keep changes scoped. Do not perform broad dependency upgrades or rename module/package identifiers without a dedicated issue.
+3. Never commit secrets, real API keys, Firebase service-account files, Android `google-services.json`, signing keys or production environment files.
+4. Do not restore upstream production endpoints, cloud project IDs, billing links, affiliate scripts, telemetry DSNs or deployment credentials.
+5. Keep CI validation-only unless a separately approved workflow is explicitly scoped. Never deploy or publish a production release automatically.
+6. Keep the existing AGPL-3.0 license and all required upstream attribution. Record local changes under the local maintainer's name without overwriting original authorship.
+7. Do not change database schemas or migrations without reviewing compatibility and backup implications.
+8. Add or update tests for behavior changes. Explain any tests that cannot be run.
+9. Preserve the existing SMS provider in MenuMania; the Aghazjah gateway is initially an independent service and later an additional provider with fallback.
+
+## Useful commands
+
+### API
 
 ```bash
 cd api
-
-# Development with hot-reload
-air
-
-# Build
-go build -o ./tmp/main.exe .
-
-# Run tests
 go test ./...
-
-# Run a single test
-go test ./pkg/services/ -run TestMessageService
-
-# Generate Swagger docs (required after changing API annotations)
-swag init --requiredByDefault --parseDependency --parseInternal
-
-# Pre-commit hooks run: go-fumpt, go-imports, go-lint, go-mod-tidy
+go test -race ./pkg/services ./pkg/middlewares ./pkg/di -run TestRateLimit -count=1
 ```
 
-### Web (Nuxt/Vue)
+Some integration tests require the disposable test stack described in `tests/README.md`.
+
+### Web
 
 ```bash
 cd web
-
-# Install dependencies
 pnpm install
-
-# Development server (port 3000)
-pnpm dev
-
-# Lint (eslint + stylelint + prettier)
 pnpm lint
-
-# Auto-fix lint issues
-pnpm lintfix
-
-# Run tests (Jest)
 pnpm test
-
-# Static site generation (production build)
 pnpm run generate
-
-# Regenerate TypeScript API models from Swagger
-pnpm api:models
 ```
 
-### Android (Kotlin)
+### Android
 
 ```bash
 cd android
-
-# Build
-./gradlew build
-
-# Debug APK
+./gradlew test
 ./gradlew assembleDebug
-
-# Release APK
-./gradlew assembleRelease
 ```
 
-### Docker (full stack)
+An Aghazjah-owned Firebase project and `android/app/google-services.json` are required for a working FCM build. Do not substitute upstream credentials.
 
-```bash
-# Start all services (PostgreSQL, Redis, API, Web)
-docker compose up --build
-# API at localhost:8000, Web at localhost:3000
-```
+## Architecture notes
 
-## Architecture
+- API request flow generally follows handlers, services and repositories. Preserve dependency injection and context propagation.
+- Events use CloudEvents; local/test event processing is configured through environment variables.
+- Web API and Firebase configuration is read from Nuxt runtime configuration and environment variables. Keep local defaults safe and neutral.
+- Android receives FCM messages, fetches the queued message from the configured API, sends SMS through Android's telephony APIs and reports delivery state.
+- The API module path currently reflects the upstream module. Do not change it until all imports, generated clients, build scripts and external dependencies have been assessed.
 
-### API — Layered Architecture with Event-Driven Processing
+## Pull requests
 
-The API uses a **DI container** (`pkg/di/container.go`) that lazily initializes all services as singletons. The layered architecture flows as:
-
-**Handlers → Services → Repositories → GORM/PostgreSQL**
-
-- **Handlers** (`pkg/handlers/`) — Fiber HTTP handlers. Each has a `RegisterRoutes()` method and embeds a base `handler` struct with standardized response methods (`responseBadRequest`, `responseNotFound`, etc.).
-- **Services** (`pkg/services/`) — Business logic. Orchestrate repositories and dispatch events.
-- **Repositories** (`pkg/repositories/`) — Data access via GORM. Interfaces defined alongside GORM implementations (prefixed `gorm*`).
-- **Validators** (`pkg/validators/`) — One validator per handler, return `url.Values` for field errors.
-- **Entities** (`pkg/entities/`) — Domain models, auto-migrated by GORM.
-
-**Event system**: Uses CloudEvents spec (`cloudevents/sdk-go`). Events defined in `pkg/events/` (31 event types). Listeners in `pkg/listeners/` process events either synchronously or via Google Cloud Tasks queue (emulator mode for local dev).
-
-**Entry point**: `main.go` loads `.env` in local mode, creates the DI container, and starts Fiber on `APP_PORT`.
-
-### Web — Nuxt 2 Static SPA
-
-- **State management**: Single Vuex store (`store/index.ts`) — actions make API calls via Axios, mutations update state, getters expose computed values.
-- **Components**: Use `vue-property-decorator` class syntax with `@Component`, `@Prop`, `@Watch` decorators.
-- **API client**: Axios configured in `plugins/axios.ts` with Firebase bearer token auth and `x-api-key` header support.
-- **API models**: TypeScript types in `models/` are auto-generated from the Swagger spec via `swagger-typescript-api`.
-- **Auth**: Firebase Authentication (Email/Password, Google, GitHub) with `auth` and `guest` middleware for route guards.
-- **Real-time**: Pusher.js for live message updates.
-
-### Android — Task-Oriented, Event-Driven
-
-- **No MVVM/Clean Architecture** — uses a flat package structure with Activities, Services, BroadcastReceivers, and WorkManager tasks.
-- **FCM integration**: `MyFirebaseMessagingService` receives push notifications → schedules `SendSmsWorker` via WorkManager → fetches message from API → sends SMS.
-- **Dual SIM support**: Independent settings per SIM via `Settings` singleton (SharedPreferences).
-- **HTTP client**: OkHttp with `x-api-key` authentication against the API.
-- **Encryption**: AES-256/CFB with SHA-256 key derivation (`Encrypter.kt`).
-
-## Documentation & PR Workflow
-
-- **Superpowers docs (`docs/superpowers/`) are never committed to git** — the directory is gitignored. Do not remove it from `.gitignore` or add its files with `git add -f`.
-- When a change is driven by a superpowers SPEC, include a **summarized version of the SPEC in the PR description** (goal, key decisions, scope) instead of the full doc, so reviewers/agents can understand the change without needing the uncommitted file.
-
-## Key Conventions
-
-### API (Go)
-
-- **Error handling**: Use `github.com/palantir/stacktrace` — wrap errors with `stacktrace.Propagate(err, "context")` or `stacktrace.PropagateWithCode()`. Never return bare errors.
-- **Database queries**: Always use GORM query builder with context propagation (`repository.db.WithContext(ctx)`). No raw SQL.
-- **Route registration**: Each handler defines `RegisterRoutes()` called from the DI container. Routes follow REST conventions under `/v1/`.
-- **Middleware chain**: HTTP Logger → OpenTelemetry → CORS → Request Logger → Bearer Auth → API Key Auth.
-- **Observability**: All layers are instrumented with OpenTelemetry (Fiber, GORM, Redis). Pass `logger` and `tracer` to constructors.
-- **Code formatting**: `go-fumpt` (not `gofmt`), enforced via pre-commit hooks.
-
-### Web (Vue/TypeScript)
-
-- **Formatting**: No semicolons, single quotes, 2-space indentation (Prettier + ESLint).
-- **Component style**: Class-based with `vue-property-decorator`, not Options API (though some pages use `Vue.extend()`).
-- **Store pattern**: Actions handle async API calls and commit mutations. Access store from components via `this.$store`.
-
-### Android (Kotlin)
-
-- **API calls**: Use `HttpSmsApiService` singleton (static `create()` factory). OkHttp client with `x-api-key` header.
-- **Background work**: Use WorkManager for tasks that must survive process death. Direct `Thread { }` for lightweight background ops.
-- **State**: `Settings` object (SharedPreferences singleton) for all persistent state.
-- **Phone number formatting**: Use `libphonenumber` for E.164 format validation.
+Use focused branches and PRs. Include purpose, scope, risks, test results and any required operator configuration. Do not merge or deploy without explicit approval.

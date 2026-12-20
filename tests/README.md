@@ -139,19 +139,18 @@ cd tests && \
   docker compose down -v
 ```
 
-## CI/CD
+## CI
 
-`.github/workflows/ci.yaml` generates both the fake Firebase credential and
-the adapter CA/server certificate before building the Compose stack. The
-workflow runs API handler integration tests and this complete host-side suite,
-collects service logs on failure, and always tears the stack down.
+`.github/workflows/ci.yaml` is validation-only. It runs the API rate-limit
+regression tests, generates disposable Firebase credentials and adapter
+certificates, starts the Docker test stack, runs API and end-to-end integration
+tests, and collects service logs if a test fails. The stack is always stopped
+after the job.
 
-After integration tests pass, the CI/CD workflow builds the web frontend and
-deploys the API in parallel. On pushes to `main`, the web build is deployed to
-Cloudflare and Firebase in parallel only after both jobs succeed. Pull requests
-run integration tests and web validation/build without deploying. Both the API
-and web use the GitHub Actions run ID as their version, preserving increasing
-versions across workflow file renames.
+A separate job installs web dependencies, runs lint and tests, generates the
+static web build with neutral local configuration, and checks the generated
+homepage. The workflow does not deploy to Cloudflare, Firebase, Google Cloud
+or any other external production service.
 
 ## Test Data
 

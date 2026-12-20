@@ -11,10 +11,6 @@ updates:
     cooldown:
       default-days: 3
     open-pull-requests-limit: 10
-    reviewers:
-      - AchoArnold
-    assignees:
-      - AchoArnold
     commit-message:
       prefix: fix
       prefix-development: chore
@@ -26,10 +22,6 @@ updates:
       interval: monthly
       time: "00:00"
     open-pull-requests-limit: 10
-    reviewers:
-      - AchoArnold
-    assignees:
-      - AchoArnold
     commit-message:
       prefix: fix
       prefix-development: chore
@@ -41,10 +33,6 @@ updates:
       interval: monthly
       time: "00:00"
     open-pull-requests-limit: 10
-    reviewers:
-      - AchoArnold
-    assignees:
-      - AchoArnold
     commit-message:
       prefix: fix
       prefix-development: chore
