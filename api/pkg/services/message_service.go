@@ -469,17 +469,17 @@ func (service *MessageService) handleMessageFailedEvent(ctx context.Context, par
 
 // MessageSendParams parameters for sending a new message
 type MessageSendParams struct {
-	Owner             *phonenumbers.PhoneNumber
-	Contact           string
-	Encrypted         bool
-	Content           string
-	Attachments       []string
-	Source            string
-	SendAt            *time.Time
-	RequestID         *string
-	UserID            entities.UserID
-	RequestReceivedAt time.Time
-	Index             int
+	Owner                  *phonenumbers.PhoneNumber
+	Contact                string
+	Encrypted              bool
+	Content                string
+	Attachments            []string
+	Source                 string
+	SendAt                 *time.Time
+	RequestID              *string
+	UserID                 entities.UserID
+	RequestReceivedAt      time.Time
+	Index                  int
 	IdempotencyKeyHash     string
 	IdempotencyRequestHash string
 }
