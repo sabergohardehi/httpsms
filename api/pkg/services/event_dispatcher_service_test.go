@@ -73,7 +73,6 @@ func TestEmulatorPushQueue_DeliversTaskNameMatchingQueueID(t *testing.T) {
 	}
 }
 
-
 func TestCreateCloudTask_UsesStableNameForEventID(t *testing.T) {
 	dispatcher := &EventDispatcher{
 		queueConfig: PushQueueConfig{ConsumerEndpoint: "https://example.com/events"},
