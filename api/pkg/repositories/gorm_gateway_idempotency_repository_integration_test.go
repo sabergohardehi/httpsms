@@ -113,7 +113,7 @@ func TestGatewayIdempotencyConcurrentSameKeyCreatesOneMessageAndOutbox(t *testin
 }
 
 func TestGatewayIdempotencyScopesKeysPerUserAndReplacesExpiredKey(t *testing.T) {
-	db, repository := newGatewayIntegrationDB(t)
+	_, repository := newGatewayIntegrationDB(t)
 	ctx := t.Context()
 	now := time.Now().UTC()
 	keyHash := strings.Repeat("b", 64)
