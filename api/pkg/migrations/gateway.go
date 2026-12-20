@@ -2,7 +2,10 @@ package migrations
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/cockroach-go/v2/crdb/crdbgorm"
@@ -10,9 +13,15 @@ import (
 )
 
 type migration struct {
-	version int64
-	name    string
+	version    int64
+	name       string
 	statements []string
+}
+
+func (item migration) checksum() string {
+	content := fmt.Sprintf("%d:%s:%s", item.version, item.name, strings.Join(item.statements, "\n"))
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
 }
 
 var gatewayMigrations = []migration{
@@ -68,32 +77,44 @@ func Run(ctx context.Context, db *gorm.DB) error {
 	if err := db.WithContext(ctx).Exec(`CREATE TABLE IF NOT EXISTS gateway_schema_migrations (
 		version BIGINT PRIMARY KEY,
 		name VARCHAR(160) NOT NULL,
+		checksum CHAR(64) NOT NULL,
 		applied_at TIMESTAMPTZ NOT NULL
 	)`).Error; err != nil {
 		return fmt.Errorf("gateway migrations: create ledger: %w", err)
 	}
 
 	for _, item := range gatewayMigrations {
-		var count int64
-		if err := db.WithContext(ctx).
-			Table("gateway_schema_migrations").
-			Where("version = ?", item.version).
-			Count(&count).Error; err != nil {
-			return fmt.Errorf("gateway migrations: check version %d: %w", item.version, err)
+		var existing struct {
+			Name string
+			Checksum string
 		}
-		if count > 0 {
+		err := db.WithContext(ctx).Table("gateway_schema_migrations").
+			Where("version = ?", item.version).First(&existing).Error
+		if err == nil {
+			if existing.Name != item.name || existing.Checksum != item.checksum() {
+				return fmt.Errorf("gateway migration version %d checksum/name mismatch; refusing to continue", item.version)
+			}
 			continue
 		}
+		if err != gorm.ErrRecordNotFound {
+			return fmt.Errorf("gateway migrations: check version %d: %w", item.version, err)
+		}
 
-		err := crdbgorm.ExecuteTx(ctx, db, nil, func(tx *gorm.DB) error {
-			var applied int64
-			if err := tx.Table("gateway_schema_migrations").
-				Where("version = ?", item.version).
-				Count(&applied).Error; err != nil {
-				return err
+		err = crdbgorm.ExecuteTx(ctx, db, nil, func(tx *gorm.DB) error {
+			var applied struct {
+				Name string
+				Checksum string
 			}
-			if applied > 0 {
+			checkErr := tx.Table("gateway_schema_migrations").
+				Where("version = ?", item.version).First(&applied).Error
+			if checkErr == nil {
+				if applied.Name != item.name || applied.Checksum != item.checksum() {
+					return fmt.Errorf("gateway migration version %d checksum/name mismatch", item.version)
+				}
 				return nil
+			}
+			if checkErr != gorm.ErrRecordNotFound {
+				return checkErr
 			}
 
 			for _, statement := range item.statements {
@@ -105,6 +126,7 @@ func Run(ctx context.Context, db *gorm.DB) error {
 			return tx.Table("gateway_schema_migrations").Create(map[string]interface{}{
 				"version": item.version,
 				"name": item.name,
+				"checksum": item.checksum(),
 				"applied_at": time.Now().UTC(),
 			}).Error
 		})
