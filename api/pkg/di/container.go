@@ -908,20 +908,27 @@ func (container *Container) GatewayIdempotencyRepository() *repositories.GormGat
 
 // GatewayOutboxWorker creates a worker using the configured versioned AEAD key.
 // The key is never logged and missing/mismatched versions fail closed.
-func (container *Container) GatewayOutboxWorker() (*services.OutboxWorker, error) {
+func (container *Container) gatewayOutboxEncryptionKey() ([]byte, string, error) {
 	encodedKey := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_B64"))
 	keyVersion := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_VERSION"))
 	if encodedKey == "" || keyVersion == "" {
-		return nil, fmt.Errorf("Gateway outbox encryption key and key version must be configured")
+		return nil, "", fmt.Errorf("Gateway outbox encryption key and key version must be configured")
 	}
 	key, err := base64.StdEncoding.DecodeString(encodedKey)
 	if err != nil {
-		return nil, fmt.Errorf("Gateway outbox encryption key must be valid standard Base64")
+		return nil, "", fmt.Errorf("Gateway outbox encryption key must be valid standard Base64")
 	}
 	if len(key) != 32 {
-		return nil, fmt.Errorf("Gateway outbox encryption key must decode to exactly 32 bytes")
+		return nil, "", fmt.Errorf("Gateway outbox encryption key must decode to exactly 32 bytes")
 	}
+	return key, keyVersion, nil
+}
 
+func (container *Container) GatewayOutboxWorker() (*services.OutboxWorker, error) {
+	key, keyVersion, err := container.gatewayOutboxEncryptionKey()
+	if err != nil {
+		return nil, err
+	}
 	keyProvider := func(version string) ([]byte, error) {
 		if version != keyVersion {
 			return nil, fmt.Errorf("outbox encryption key version is unavailable")
@@ -1789,6 +1796,19 @@ func (container *Container) RegisterWebhookListeners() {
 // MessageService creates a new instance of services.MessageService
 func (container *Container) MessageService() (service *services.MessageService) {
 	container.logger.Debug(fmt.Sprintf("creating %T", service))
+	var gatewayConfig []services.GatewaySendConfig
+	if os.Getenv("GATEWAY_OUTBOX_WORKER_ENABLED") == "true" {
+		key, keyVersion, err := container.gatewayOutboxEncryptionKey()
+		if err != nil {
+			container.logger.Fatal(stacktrace.Propagatef(err, "cannot configure Gateway idempotent sending"))
+		}
+		gatewayConfig = append(gatewayConfig, services.GatewaySendConfig{
+			Repository: container.GatewayIdempotencyRepository(),
+			EncryptionKey: key,
+			EncryptionKeyVersion: keyVersion,
+			IdempotencyTTL: 24 * time.Hour,
+		})
+	}
 	return services.NewMessageService(
 		container.Logger(),
 		container.Tracer(),
@@ -1797,6 +1817,7 @@ func (container *Container) MessageService() (service *services.MessageService) 
 		container.PhoneService(),
 		container.AttachmentRepository(),
 		container.APIBaseURL(),
+		gatewayConfig...,
 	)
 }
 
