@@ -212,3 +212,60 @@ func TestGatewayMigrationsAreRepeatSafeAndRejectLedgerDrift(t *testing.T) {
 	require.NoError(t, migrations.Run(ctx, db))
 	require.Equal(t, "gateway_idempotency_and_outbox", ledger.Name)
 }
+
+
+func TestGatewayIdempotencyDifferentRequestHashReturnsOriginalRecord(t *testing.T) {
+	db, repository := newGatewayIntegrationDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	userID := entities.UserID(uuid.NewString())
+	keyHash := strings.Repeat("f", 64)
+
+	firstMessage, firstRecord, firstEvent := gatewayStoreInput(userID, keyHash, "request-one", uuid.New(), now)
+	first, err := repository.Store(ctx, firstMessage, firstRecord, firstEvent)
+	require.NoError(t, err)
+	require.True(t, first.Created)
+
+	secondMessage, secondRecord, secondEvent := gatewayStoreInput(userID, keyHash, "request-two", uuid.New(), now)
+	second, err := repository.Store(ctx, secondMessage, secondRecord, secondEvent)
+	require.NoError(t, err)
+	require.False(t, second.Created)
+	require.Equal(t, first.Record.MessageID, second.Record.MessageID)
+	require.Equal(t, "request-one", second.Record.RequestHash)
+
+	var messageCount, outboxCount int64
+	require.NoError(t, db.Model(&entities.Message{}).Where("user_id = ?", userID).Count(&messageCount).Error)
+	require.NoError(t, db.Model(&GatewayOutboxEvent{}).Where("aggregate_id IN ?", []uuid.UUID{firstMessage.ID, secondMessage.ID}).Count(&outboxCount).Error)
+	require.EqualValues(t, 1, messageCount)
+	require.EqualValues(t, 1, outboxCount)
+}
+
+func TestGatewayIdempotencyTransactionRollsBackMessageWhenOutboxInsertFails(t *testing.T) {
+	db, repository := newGatewayIntegrationDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	userID := entities.UserID(uuid.NewString())
+	eventID := uuid.New()
+
+	existing := GatewayOutboxEvent{
+		ID: eventID, EventType: "message.api.sent", AggregateID: uuid.New(),
+		PayloadCiphertext: []byte("existing-ciphertext"), PayloadKeyVersion: "test-v1",
+		Status: GatewayOutboxStatusPending, AvailableAt: now, CreatedAt: now, UpdatedAt: now,
+	}
+	require.NoError(t, db.Create(&existing).Error)
+
+	message, record, event := gatewayStoreInput(userID, strings.Repeat("9", 64), "new-request", uuid.New(), now)
+	event.ID = eventID
+	_, err := repository.Store(ctx, message, record, event)
+	require.Error(t, err)
+
+	saved, findErr := repository.Find(ctx, userID, record.KeyHash, now)
+	require.NoError(t, findErr)
+	require.Nil(t, saved)
+
+	var messageCount, outboxCount int64
+	require.NoError(t, db.Model(&entities.Message{}).Where("id = ?", message.ID).Count(&messageCount).Error)
+	require.NoError(t, db.Model(&GatewayOutboxEvent{}).Where("id = ?", eventID).Count(&outboxCount).Error)
+	require.Zero(t, messageCount, "message insert must roll back with failed outbox insert")
+	require.EqualValues(t, 1, outboxCount, "pre-existing outbox event must remain unchanged")
+}
