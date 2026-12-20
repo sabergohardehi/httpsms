@@ -3,6 +3,7 @@ package di
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"fmt"
 	"log"
 	"net/http"
@@ -82,6 +83,7 @@ import (
 	mongoDriver "go.mongodb.org/mongo-driver/v2/mongo"
 	"gorm.io/driver/postgres"
 	gormLogger "gorm.io/gorm/logger"
+	"github.com/google/uuid"
 )
 
 // Container is used to resolve services at runtime
@@ -896,6 +898,41 @@ func (container *Container) MessageRepository() (repository repositories.Message
 		container.Logger(),
 		container.Tracer(),
 		container.DB(),
+	)
+}
+
+// GatewayIdempotencyRepository creates the transactional Gateway repository.
+func (container *Container) GatewayIdempotencyRepository() *repositories.GormGatewayIdempotencyRepository {
+	return repositories.NewGormGatewayIdempotencyRepository(container.DB())
+}
+
+// GatewayOutboxWorker creates a worker using the configured versioned AEAD key.
+// The key is never logged and missing/mismatched versions fail closed.
+func (container *Container) GatewayOutboxWorker() (*services.OutboxWorker, error) {
+	encodedKey := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_B64"))
+	keyVersion := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_VERSION"))
+	if encodedKey == "" || keyVersion == "" {
+		return nil, fmt.Errorf("Gateway outbox encryption key and key version must be configured")
+	}
+	key, err := base64.StdEncoding.DecodeString(encodedKey)
+	if err != nil {
+		return nil, fmt.Errorf("Gateway outbox encryption key must be valid standard Base64")
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("Gateway outbox encryption key must decode to exactly 32 bytes")
+	}
+
+	keyProvider := func(version string) ([]byte, error) {
+		if version != keyVersion {
+			return nil, fmt.Errorf("outbox encryption key version is unavailable")
+		}
+		return key, nil
+	}
+	return services.NewOutboxWorker(
+		container.GatewayIdempotencyRepository(),
+		container.EventDispatcher(),
+		keyProvider,
+		uuid.NewString(),
 	)
 }
 
