@@ -72,3 +72,22 @@ func TestEmulatorPushQueue_DeliversTaskNameMatchingQueueID(t *testing.T) {
 		t.Fatal("emulator did not deliver the task")
 	}
 }
+
+
+func TestCreateCloudTask_UsesStableNameForEventID(t *testing.T) {
+	dispatcher := &EventDispatcher{
+		queueConfig: PushQueueConfig{ConsumerEndpoint: "https://example.com/events"},
+	}
+	event := cloudevents.NewEvent()
+	event.SetID("8f4d0c0a-1234-4f4a-9c2a-123456789abc")
+	event.SetSource("https://example.com")
+	event.SetType(events.EventTypePhoneUpdated)
+
+	first, err := dispatcher.createCloudTask(event)
+	require.NoError(t, err)
+	second, err := dispatcher.createCloudTask(event)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Name)
+	assert.Equal(t, first.Name, second.Name)
+	assert.NotContains(t, first.Name, event.ID())
+}
