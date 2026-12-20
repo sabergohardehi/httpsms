@@ -3,7 +3,6 @@
 package repositories
 
 import (
-	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -211,5 +210,5 @@ func TestGatewayMigrationsAreRepeatSafeAndRejectLedgerDrift(t *testing.T) {
 	require.Error(t, migrations.Run(ctx, db), "checksum drift must fail closed")
 	require.NoError(t, db.Table("gateway_schema_migrations").Where("version = ?", 1).Update("checksum", ledger.Checksum).Error)
 	require.NoError(t, migrations.Run(ctx, db))
-	_ = fmt.Sprintf("%s", ledger.Name)
+	require.Equal(t, "gateway_idempotency_and_outbox", ledger.Name)
 }
