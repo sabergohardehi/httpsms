@@ -113,6 +113,7 @@ func (h *MessageHandler) PostSend(c fiber.Ctx) error {
 			From: sanitized.From,
 			To: sanitized.To,
 			Content: sanitized.Content,
+			RequestID: sanitized.RequestID,
 			Attachments: sanitized.Attachments,
 			Encrypted: sanitized.Encrypted,
 			SendAt: sanitized.SendAt,
