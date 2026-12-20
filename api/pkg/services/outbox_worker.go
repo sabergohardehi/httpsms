@@ -20,12 +20,12 @@ type OutboxKeyProvider func(version string) ([]byte, error)
 // OutboxWorker leases encrypted event snapshots and enqueues them using stable
 // Cloud Tasks names. The database remains the source of truth for retries.
 type OutboxWorker struct {
-	repository *repositories.GormGatewayIdempotencyRepository
-	dispatcher *EventDispatcher
+	repository  *repositories.GormGatewayIdempotencyRepository
+	dispatcher  *EventDispatcher
 	keyProvider OutboxKeyProvider
-	workerID string
-	batchSize int
-	lease time.Duration
+	workerID    string
+	batchSize   int
+	lease       time.Duration
 	lastCleanup time.Time
 }
 
@@ -39,12 +39,12 @@ func NewOutboxWorker(
 		return nil, fmt.Errorf("outbox worker dependencies and worker ID are required")
 	}
 	return &OutboxWorker{
-		repository: repository,
-		dispatcher: dispatcher,
+		repository:  repository,
+		dispatcher:  dispatcher,
 		keyProvider: keyProvider,
-		workerID: workerID,
-		batchSize: 20,
-		lease: 2 * time.Minute,
+		workerID:    workerID,
+		batchSize:   20,
+		lease:       2 * time.Minute,
 	}, nil
 }
 
@@ -111,7 +111,9 @@ func (worker *OutboxWorker) dispatchOne(ctx context.Context, item repositories.G
 
 func (worker *OutboxWorker) retry(ctx context.Context, item repositories.GatewayOutboxEvent, code string, cause error) error {
 	attempt := item.Attempts
-	if attempt < 1 { attempt = 1 }
+	if attempt < 1 {
+		attempt = 1
+	}
 	delaySeconds := math.Pow(2, float64(min(attempt, 8)))
 	next := time.Now().UTC().Add(time.Duration(delaySeconds) * time.Second)
 	if err := worker.repository.RetryOutboxEvent(ctx, item.ID, worker.workerID, next, code); err != nil {
