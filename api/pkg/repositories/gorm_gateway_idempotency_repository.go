@@ -90,7 +90,7 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 		*result = IdempotentMessageStoreResult{}
 		insert := tx.WithContext(ctx).
 			Clauses(clause.OnConflict{
-				Columns:   []clause.Column{{Name: "user_id"}, {Name: "key_hash"}}, 
+				Columns:   []clause.Column{{Name: "user_id"}, {Name: "key_hash"}},
 				DoNothing: true,
 			}).
 			Create(&record)
