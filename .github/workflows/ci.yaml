@@ -31,6 +31,16 @@ jobs:
             api/go.sum
             tests/go.sum
 
+      - name: Verify Go Formatting
+        working-directory: ./api
+        run: |
+          unformatted=$(gofmt -l main.go pkg/di/container.go pkg/handlers/message_handler.go pkg/idempotency/canonical.go pkg/idempotency/canonical_test.go pkg/migrations/gateway.go pkg/migrations/gateway_test.go pkg/outbox/encryption.go pkg/outbox/encryption_test.go pkg/repositories/gorm_gateway_idempotency_repository.go pkg/repositories/gorm_gateway_idempotency_repository_integration_test.go pkg/services/emulator_push_queue.go pkg/services/event_dispatcher_service.go pkg/services/event_dispatcher_service_test.go pkg/services/google_cloud_push_queue_service.go pkg/services/message_service.go pkg/services/message_service_idempotency_test.go pkg/services/outbox_worker.go pkg/services/push_queue_service.go)
+          if [ -n "$unformatted" ]; then
+            echo "Go files require gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
       - name: Run Rate Limit Regression Tests
         working-directory: ./api
         run: go test -race ./pkg/services ./pkg/middlewares ./pkg/di -run TestRateLimit -count=1
