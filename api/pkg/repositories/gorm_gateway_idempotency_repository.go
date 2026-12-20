@@ -100,13 +100,31 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 		if insert.RowsAffected == 0 {
 			var existing GatewayIdempotencyRecord
 			if err := tx.WithContext(ctx).
+				Clauses(clause.Locking{Strength: "UPDATE"}).
 				Where("user_id = ? AND key_hash = ?", record.UserID, record.KeyHash).
 				First(&existing).Error; err != nil {
 				return fmt.Errorf("load conflicting idempotency record: %w", err)
 			}
-			result.Created = false
-			result.Record = existing
-			return nil
+			if existing.ExpiresAt.After(time.Now().UTC()) {
+				result.Created = false
+				result.Record = existing
+				return nil
+			}
+
+			// Expired keys may be reused. Replace the old record while holding
+			// its row lock, then create the new Message and Outbox row atomically.
+			if err := tx.WithContext(ctx).Model(&GatewayIdempotencyRecord{}).
+				Where("id = ?", existing.ID).
+				Updates(map[string]interface{}{
+					"id": record.ID,
+					"request_hash": record.RequestHash,
+					"hash_version": record.HashVersion,
+					"message_id": record.MessageID,
+					"created_at": record.CreatedAt,
+					"expires_at": record.ExpiresAt,
+				}).Error; err != nil {
+				return fmt.Errorf("replace expired idempotency record: %w", err)
+			}
 		}
 
 		if err := tx.WithContext(ctx).Create(message).Error; err != nil {
