@@ -104,11 +104,6 @@ func (h *MessageHandler) PostSend(c fiber.Ctx) error {
 		return h.responseUnprocessableEntity(c, validationErrors, "validation errors while sending message")
 	}
 
-	if msg := h.billingService.IsEntitled(ctx, h.userIDFomContext(c)); msg != nil {
-		ctxLogger.Warn(stacktrace.NewErrorf("user with ID [%s] can't send a message", h.userIDFomContext(c)))
-		return h.responsePaymentRequired(c, *msg)
-	}
-
 	params := request.ToMessageSendParams(h.userIDFomContext(c), c.OriginalURL())
 	if key := c.Get("Idempotency-Key"); key != "" {
 		if err := idempotency.ValidateKey(key); err != nil {
@@ -128,6 +123,31 @@ func (h *MessageHandler) PostSend(c fiber.Ctx) error {
 		}
 		params.IdempotencyKeyHash = idempotency.HashKey(key)
 		params.IdempotencyRequestHash = requestHash
+
+		existing, found, lookupErr := h.service.FindIdempotentMessage(
+			ctx, h.userIDFomContext(c), params.IdempotencyKeyHash, params.IdempotencyRequestHash,
+		)
+		if errors.Is(lookupErr, services.ErrIdempotencyConflict) {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"message": "Idempotency-Key was already used with a different request"})
+		}
+		if errors.Is(lookupErr, services.ErrIdempotencyMessageGone) {
+			return c.Status(fiber.StatusGone).JSON(fiber.Map{"message": "The original message for this Idempotency-Key no longer exists"})
+		}
+		if errors.Is(lookupErr, services.ErrIdempotencyUnavailable) {
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"message": "Idempotent sending is not enabled on this server"})
+		}
+		if lookupErr != nil {
+			ctxLogger.Error(stacktrace.Propagatef(lookupErr, "cannot look up idempotent message"))
+			return h.responseInternalServerError(c)
+		}
+		if found {
+			return h.responseOK(c, "message already queued", existing)
+		}
+	}
+
+	if msg := h.billingService.IsEntitled(ctx, h.userIDFomContext(c)); msg != nil {
+		ctxLogger.Warn(stacktrace.NewErrorf("user with ID [%s] can't send a message", h.userIDFomContext(c)))
+		return h.responsePaymentRequired(c, *msg)
 	}
 
 	message, err := h.service.SendMessage(ctx, params)
