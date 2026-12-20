@@ -264,3 +264,26 @@ func (repository *GormGatewayIdempotencyRepository) RetryOutboxEvent(
 	}
 	return nil
 }
+
+
+// PurgeExpiredIdempotencyRecords removes records whose retry-protection window
+// has elapsed. Message history is retained independently.
+func (repository *GormGatewayIdempotencyRepository) PurgeExpiredIdempotencyRecords(ctx context.Context, now time.Time) error {
+	if err := repository.db.WithContext(ctx).
+		Where("expires_at <= ?", now).
+		Delete(&GatewayIdempotencyRecord{}).Error; err != nil {
+		return fmt.Errorf("purge expired idempotency records: %w", err)
+	}
+	return nil
+}
+
+// PurgeDeliveredOutboxEvents removes encrypted event snapshots after the
+// configured retention period. Pending and leased events are never purged.
+func (repository *GormGatewayIdempotencyRepository) PurgeDeliveredOutboxEvents(ctx context.Context, before time.Time) error {
+	if err := repository.db.WithContext(ctx).
+		Where("status = ? AND updated_at <= ?", GatewayOutboxStatusDelivered, before).
+		Delete(&GatewayOutboxEvent{}).Error; err != nil {
+		return fmt.Errorf("purge delivered outbox events: %w", err)
+	}
+	return nil
+}
