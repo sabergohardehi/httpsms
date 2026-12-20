@@ -71,3 +71,21 @@ func TestHashRequestPreservesAttachmentOrder(t *testing.T) {
 		t.Fatal("attachment order must affect the canonical hash")
 	}
 }
+
+func TestHashRequestIncludesRequestID(t *testing.T) {
+	first := Request{From: "+15550000001", To: "+15550000002", Content: "hello", RequestID: "request-a"}
+	second := first
+	second.RequestID = "request-b"
+
+	firstHash, err := HashRequest(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondHash, err := HashRequest(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstHash == secondHash {
+		t.Fatal("different client RequestID values must produce different idempotency hashes")
+	}
+}
