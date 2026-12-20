@@ -26,6 +26,7 @@ type OutboxWorker struct {
 	workerID string
 	batchSize int
 	lease time.Duration
+	lastCleanup time.Time
 }
 
 func NewOutboxWorker(
@@ -51,11 +52,14 @@ func NewOutboxWorker(
 // with bounded exponential backoff; the next process invocation can recover it.
 func (worker *OutboxWorker) RunOnce(ctx context.Context) (int, error) {
 	now := time.Now().UTC()
-	if err := worker.repository.PurgeExpiredIdempotencyRecords(ctx, now); err != nil {
-		return 0, err
-	}
-	if err := worker.repository.PurgeDeliveredOutboxEvents(ctx, now.Add(-24*time.Hour)); err != nil {
-		return 0, err
+	if worker.lastCleanup.IsZero() || now.Sub(worker.lastCleanup) >= time.Hour {
+		if err := worker.repository.PurgeExpiredIdempotencyRecords(ctx, now); err != nil {
+			return 0, err
+		}
+		if err := worker.repository.PurgeDeliveredOutboxEvents(ctx, now.Add(-24*time.Hour)); err != nil {
+			return 0, err
+		}
+		worker.lastCleanup = now
 	}
 	events, err := worker.repository.ClaimOutboxEvents(ctx, worker.workerID, now, worker.lease, worker.batchSize)
 	if err != nil {
