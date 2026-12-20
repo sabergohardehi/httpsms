@@ -53,6 +53,9 @@ func main() {
 
 	app := container.App()
 	if os.Getenv("GATEWAY_OUTBOX_WORKER_ENABLED") == "true" {
+		if os.Getenv("DATABASE_MIGRATION_SKIP") != "" {
+			container.Logger().Fatal(stacktrace.NewErrorf("GATEWAY_OUTBOX_WORKER_ENABLED requires Gateway schema migrations; DATABASE_MIGRATION_SKIP must be unset"))
+		}
 		worker, err := container.GatewayOutboxWorker()
 		if err != nil {
 			container.Logger().Fatal(stacktrace.Propagatef(err, "cannot initialize Gateway outbox worker"))
