@@ -30,19 +30,19 @@ func (GatewayIdempotencyRecord) TableName() string { return "gateway_idempotency
 // GatewayOutboxEvent stores an encrypted CloudEvent snapshot. PayloadCiphertext
 // must already be AEAD-encrypted and bound to ID before this row is persisted.
 type GatewayOutboxEvent struct {
-	ID                uuid.UUID `gorm:"column:id;type:uuid;primaryKey"`
-	EventType         string    `gorm:"column:event_type"`
-	AggregateID       uuid.UUID `gorm:"column:aggregate_id;type:uuid"`
-	PayloadCiphertext []byte    `gorm:"column:payload_ciphertext"`
-	PayloadKeyVersion string    `gorm:"column:payload_key_version"`
-	Status            string    `gorm:"column:status"`
-	Attempts          int       `gorm:"column:attempts"`
+	ID                uuid.UUID  `gorm:"column:id;type:uuid;primaryKey"`
+	EventType         string     `gorm:"column:event_type"`
+	AggregateID       uuid.UUID  `gorm:"column:aggregate_id;type:uuid"`
+	PayloadCiphertext []byte     `gorm:"column:payload_ciphertext"`
+	PayloadKeyVersion string     `gorm:"column:payload_key_version"`
+	Status            string     `gorm:"column:status"`
+	Attempts          int        `gorm:"column:attempts"`
 	AvailableAt       time.Time  `gorm:"column:available_at"`
 	LeaseOwner        *string    `gorm:"column:lease_owner"`
 	LeaseUntil        *time.Time `gorm:"column:lease_until"`
 	LastErrorCode     *string    `gorm:"column:last_error_code"`
-	CreatedAt         time.Time `gorm:"column:created_at"`
-	UpdatedAt         time.Time `gorm:"column:updated_at"`
+	CreatedAt         time.Time  `gorm:"column:created_at"`
+	UpdatedAt         time.Time  `gorm:"column:updated_at"`
 }
 
 func (GatewayOutboxEvent) TableName() string { return "gateway_outbox_events" }
@@ -90,7 +90,7 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 		*result = IdempotentMessageStoreResult{}
 		insert := tx.WithContext(ctx).
 			Clauses(clause.OnConflict{
-				Columns: []clause.Column{{Name: "user_id"}, {Name: "key_hash"}},
+				Columns:   []clause.Column{{Name: "user_id"}, {Name: "key_hash"}}, 
 				DoNothing: true,
 			}).
 			Create(&record)
@@ -117,12 +117,12 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 			if err := tx.WithContext(ctx).Model(&GatewayIdempotencyRecord{}).
 				Where("id = ?", existing.ID).
 				Updates(map[string]interface{}{
-					"id": record.ID,
+					"id":           record.ID,
 					"request_hash": record.RequestHash,
 					"hash_version": record.HashVersion,
-					"message_id": record.MessageID,
-					"created_at": record.CreatedAt,
-					"expires_at": record.ExpiresAt,
+					"message_id":   record.MessageID,
+					"created_at":   record.CreatedAt,
+					"expires_at":   record.ExpiresAt,
 				}).Error; err != nil {
 				return fmt.Errorf("replace expired idempotency record: %w", err)
 			}
@@ -145,11 +145,10 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 	return result, nil
 }
 
-
 const (
 	GatewayOutboxStatusPending    = "pending"
 	GatewayOutboxStatusProcessing = "processing"
-	GatewayOutboxStatusEnqueued  = "enqueued"
+	GatewayOutboxStatusEnqueued   = "enqueued"
 )
 
 // Find returns an unexpired idempotency record for a user/key digest.
@@ -206,11 +205,11 @@ func (repository *GormGatewayIdempotencyRepository) ClaimOutboxEvents(
 			result := tx.WithContext(ctx).Model(&GatewayOutboxEvent{}).
 				Where("id = ?", event.ID).
 				Updates(map[string]interface{}{
-					"status": GatewayOutboxStatusProcessing,
-					"attempts": gorm.Expr("attempts + 1"),
+					"status":      GatewayOutboxStatusProcessing,
+					"attempts":    gorm.Expr("attempts + 1"),
 					"lease_owner": workerID,
 					"lease_until": now.Add(lease),
-					"updated_at": now,
+					"updated_at":  now,
 				})
 			if result.Error != nil {
 				return fmt.Errorf("lease outbox event: %w", result.Error)
@@ -244,9 +243,9 @@ func (repository *GormGatewayIdempotencyRepository) MarkOutboxEnqueued(
 	result := repository.db.WithContext(ctx).Model(&GatewayOutboxEvent{}).
 		Where("id = ? AND status = ? AND lease_owner = ?", eventID, GatewayOutboxStatusProcessing, workerID).
 		Updates(map[string]interface{}{
-			"status": GatewayOutboxStatusEnqueued,
-			"lease_owner": nil,
-			"lease_until": nil,
+			"status":          GatewayOutboxStatusEnqueued,
+			"lease_owner":     nil,
+			"lease_until":     nil,
 			"last_error_code": nil,
 			"updated_at": now,
 		})
@@ -271,8 +270,8 @@ func (repository *GormGatewayIdempotencyRepository) RetryOutboxEvent(
 	result := repository.db.WithContext(ctx).Model(&GatewayOutboxEvent{}).
 		Where("id = ? AND status = ? AND lease_owner = ?", eventID, GatewayOutboxStatusProcessing, workerID).
 		Updates(map[string]interface{}{
-			"status": GatewayOutboxStatusPending,
-			"available_at": nextAttempt,
+			"status":          GatewayOutboxStatusPending,
+			"available_at":    nextAttempt,
 			"lease_owner": nil,
 			"lease_until": nil,
 			"last_error_code": errorCode,
@@ -286,7 +285,6 @@ func (repository *GormGatewayIdempotencyRepository) RetryOutboxEvent(
 	}
 	return nil
 }
-
 
 // PurgeExpiredIdempotencyRecords removes records whose retry-protection window
 // has elapsed. Message history is retained independently.
