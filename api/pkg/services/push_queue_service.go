@@ -9,6 +9,8 @@ import (
 
 // PushQueueTask represents a push queue task
 type PushQueueTask struct {
+	// Name is an optional deterministic queue task name used for durable outbox dispatch.
+	Name    string
 	Method  string
 	URL     string
 	Body    []byte
