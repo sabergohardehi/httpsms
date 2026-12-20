@@ -122,3 +122,124 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 	}
 	return result, nil
 }
+
+
+const (
+	GatewayOutboxStatusPending    = "pending"
+	GatewayOutboxStatusProcessing = "processing"
+	GatewayOutboxStatusDelivered  = "delivered"
+)
+
+// ClaimOutboxEvents atomically leases available or abandoned events to one
+// worker. Expired processing leases are recoverable after a worker crash.
+func (repository *GormGatewayIdempotencyRepository) ClaimOutboxEvents(
+	ctx context.Context,
+	workerID string,
+	now time.Time,
+	lease time.Duration,
+	limit int,
+) ([]GatewayOutboxEvent, error) {
+	if workerID == "" || lease <= 0 || limit <= 0 {
+		return nil, fmt.Errorf("outbox worker ID, positive lease, and positive batch limit are required")
+	}
+
+	claimed := make([]GatewayOutboxEvent, 0, limit)
+	err := crdbgorm.ExecuteTx(ctx, repository.db, nil, func(tx *gorm.DB) error {
+		var events []GatewayOutboxEvent
+		err := tx.WithContext(ctx).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("available_at <= ?", now).
+			Where("(status = ? OR (status = ? AND lease_until <= ?))",
+				GatewayOutboxStatusPending, GatewayOutboxStatusProcessing, now).
+			Order("available_at ASC, created_at ASC").
+			Limit(limit).
+			Find(&events).Error
+		if err != nil {
+			return fmt.Errorf("select outbox events: %w", err)
+		}
+
+		for i := range events {
+			event := &events[i]
+			result := tx.WithContext(ctx).Model(&GatewayOutboxEvent{}).
+				Where("id = ?", event.ID).
+				Updates(map[string]interface{}{
+					"status": GatewayOutboxStatusProcessing,
+					"attempts": gorm.Expr("attempts + 1"),
+					"lease_owner": workerID,
+					"lease_until": now.Add(lease),
+					"updated_at": now,
+				})
+			if result.Error != nil {
+				return fmt.Errorf("lease outbox event: %w", result.Error)
+			}
+			if result.RowsAffected != 1 {
+				return fmt.Errorf("outbox event lease lost for %s", event.ID)
+			}
+			event.Status = GatewayOutboxStatusProcessing
+			event.Attempts++
+			event.LeaseOwner = &workerID
+			leaseUntil := now.Add(lease)
+			event.LeaseUntil = &leaseUntil
+			event.UpdatedAt = now
+			claimed = append(claimed, *event)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("claim outbox events: %w", err)
+	}
+	return claimed, nil
+}
+
+// MarkOutboxDelivered completes an event only for the worker holding its lease.
+func (repository *GormGatewayIdempotencyRepository) MarkOutboxDelivered(
+	ctx context.Context,
+	eventID uuid.UUID,
+	workerID string,
+	now time.Time,
+) error {
+	result := repository.db.WithContext(ctx).Model(&GatewayOutboxEvent{}).
+		Where("id = ? AND status = ? AND lease_owner = ?", eventID, GatewayOutboxStatusProcessing, workerID).
+		Updates(map[string]interface{}{
+			"status": GatewayOutboxStatusDelivered,
+			"lease_owner": nil,
+			"lease_until": nil,
+			"last_error_code": nil,
+			"updated_at": now,
+		})
+	if result.Error != nil {
+		return fmt.Errorf("mark outbox event delivered: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("outbox delivery lease no longer owned for event %s", eventID)
+	}
+	return nil
+}
+
+// RetryOutboxEvent releases a lease and schedules a retry using a safe,
+// bounded error code. Raw payloads and error messages must not be persisted.
+func (repository *GormGatewayIdempotencyRepository) RetryOutboxEvent(
+	ctx context.Context,
+	eventID uuid.UUID,
+	workerID string,
+	nextAttempt time.Time,
+	errorCode string,
+) error {
+	result := repository.db.WithContext(ctx).Model(&GatewayOutboxEvent{}).
+		Where("id = ? AND status = ? AND lease_owner = ?", eventID, GatewayOutboxStatusProcessing, workerID).
+		Updates(map[string]interface{}{
+			"status": GatewayOutboxStatusPending,
+			"available_at": nextAttempt,
+			"lease_owner": nil,
+			"lease_until": nil,
+			"last_error_code": errorCode,
+			"updated_at": time.Now().UTC(),
+		})
+	if result.Error != nil {
+		return fmt.Errorf("schedule outbox retry: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("outbox retry lease no longer owned for event %s", eventID)
+	}
+	return nil
+}
