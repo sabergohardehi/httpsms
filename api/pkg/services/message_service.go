@@ -516,7 +516,10 @@ func (service *MessageService) SendMessage(ctx context.Context, params MessageSe
 	ctxLogger.Info(fmt.Sprintf("created event [%s] with id [%s] and message id [%s] and user [%s]", event.Type(), event.ID(), eventPayload.MessageID, eventPayload.UserID))
 
 	if params.IdempotencyKeyHash != "" {
-		return service.storeIdempotentSentMessage(ctx, event, eventPayload, params)
+		// Preserve the same scheduled/rate-based dispatch delay as the legacy
+		// path. The outbox worker must not enqueue a future message early.
+		delay := service.getSendDelay(ctxLogger, eventPayload, params, messagesPerMinute)
+		return service.storeIdempotentSentMessage(ctx, event, eventPayload, params, delay)
 	}
 
 	message, err := service.storeSentMessage(ctx, eventPayload)
@@ -571,6 +574,7 @@ func (service *MessageService) storeIdempotentSentMessage(
 	event cloudevents.Event,
 	payload events.MessageAPISentPayload,
 	params MessageSendParams,
+	dispatchDelay time.Duration,
 ) (*entities.Message, error) {
 	config := service.gatewaySendConfig
 	if config == nil || config.Repository == nil || len(config.EncryptionKey) != 32 || config.EncryptionKeyVersion == "" {
@@ -639,7 +643,7 @@ func (service *MessageService) storeIdempotentSentMessage(
 		PayloadKeyVersion: config.EncryptionKeyVersion,
 		Status: repositories.GatewayOutboxStatusPending,
 		Attempts: 0,
-		AvailableAt: now,
+		AvailableAt: now.Add(dispatchDelay),
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
