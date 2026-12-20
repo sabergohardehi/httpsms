@@ -53,3 +53,14 @@ func TestMessageSendAttemptIncrementOnlyUpdatesItsOwnedColumn(t *testing.T) {
 	assert.Contains(t, update.query, "WHERE user_id =")
 	assert.Contains(t, update.query, "AND id =")
 }
+
+
+func TestGetOutstandingRejectsPhoneAPIKeyWithoutAssignedNumbers(t *testing.T) {
+	logger := &messageThreadTestLogger{}
+	repository := NewGormMessageRepository(logger, telemetry.NewOtelLogger("test", logger), nil)
+
+	for _, phoneNumbers := range [][]string{nil, {}} {
+		_, err := repository.GetOutstanding(context.Background(), entities.UserID("user-id"), uuid.New(), phoneNumbers)
+		require.Error(t, err, "an empty phone allowlist must not reach the message query")
+	}
+}
