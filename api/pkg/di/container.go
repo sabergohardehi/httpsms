@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -908,29 +909,48 @@ func (container *Container) GatewayIdempotencyRepository() *repositories.GormGat
 
 // GatewayOutboxWorker creates a worker using the configured versioned AEAD key.
 // The key is never logged and missing/mismatched versions fail closed.
-func (container *Container) gatewayOutboxEncryptionKey() ([]byte, string, error) {
+func (container *Container) gatewayOutboxKeyring() (map[string][]byte, []byte, string, error) {
 	encodedKey := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_B64"))
 	keyVersion := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEY_VERSION"))
 	if encodedKey == "" || keyVersion == "" {
-		return nil, "", fmt.Errorf("Gateway outbox encryption key and key version must be configured")
+		return nil, nil, "", fmt.Errorf("Gateway outbox encryption key and key version must be configured")
 	}
-	key, err := base64.StdEncoding.DecodeString(encodedKey)
-	if err != nil {
-		return nil, "", fmt.Errorf("Gateway outbox encryption key must be valid standard Base64")
+	activeKey, err := base64.StdEncoding.DecodeString(encodedKey)
+	if err != nil || len(activeKey) != 32 {
+		return nil, nil, "", fmt.Errorf("Gateway outbox encryption key must be Base64 for exactly 32 bytes")
 	}
-	if len(key) != 32 {
-		return nil, "", fmt.Errorf("Gateway outbox encryption key must decode to exactly 32 bytes")
+
+	keyring := map[string][]byte{keyVersion: activeKey}
+	if rawKeyring := strings.TrimSpace(os.Getenv("GATEWAY_OUTBOX_ENCRYPTION_KEYRING_JSON")); rawKeyring != "" {
+		var encodedKeys map[string]string
+		if err := json.Unmarshal([]byte(rawKeyring), &encodedKeys); err != nil {
+			return nil, nil, "", fmt.Errorf("Gateway outbox keyring must be a JSON object of version-to-Base64 keys")
+		}
+		for version, encoded := range encodedKeys {
+			if strings.TrimSpace(version) == "" {
+				return nil, nil, "", fmt.Errorf("Gateway outbox keyring contains an empty version")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil || len(decoded) != 32 {
+				return nil, nil, "", fmt.Errorf("Gateway outbox keyring version %q must decode to exactly 32 bytes", version)
+			}
+			if version == keyVersion && string(decoded) != string(activeKey) {
+				return nil, nil, "", fmt.Errorf("active Gateway outbox key differs from keyring entry for version %q", version)
+			}
+			keyring[version] = decoded
+		}
 	}
-	return key, keyVersion, nil
+	return keyring, activeKey, keyVersion, nil
 }
 
 func (container *Container) GatewayOutboxWorker() (*services.OutboxWorker, error) {
-	key, keyVersion, err := container.gatewayOutboxEncryptionKey()
+	keyring, _, _, err := container.gatewayOutboxKeyring()
 	if err != nil {
 		return nil, err
 	}
 	keyProvider := func(version string) ([]byte, error) {
-		if version != keyVersion {
+		key, ok := keyring[version]
+		if !ok {
 			return nil, fmt.Errorf("outbox encryption key version is unavailable")
 		}
 		return key, nil
@@ -1798,7 +1818,7 @@ func (container *Container) MessageService() (service *services.MessageService) 
 	container.logger.Debug(fmt.Sprintf("creating %T", service))
 	var gatewayConfig []services.GatewaySendConfig
 	if os.Getenv("GATEWAY_OUTBOX_WORKER_ENABLED") == "true" {
-		key, keyVersion, err := container.gatewayOutboxEncryptionKey()
+		_, key, keyVersion, err := container.gatewayOutboxKeyring()
 		if err != nil {
 			container.logger.Fatal(stacktrace.Propagatef(err, "cannot configure Gateway idempotent sending"))
 		}
