@@ -199,8 +199,8 @@ func TestGatewayMigrationsAreRepeatSafeAndRejectLedgerDrift(t *testing.T) {
 	require.NoError(t, migrations.Run(ctx, db))
 
 	var ledger struct {
-		Version int64
-		Name string
+		Version  int64
+		Name     string
 		Checksum string
 	}
 	require.NoError(t, db.Table("gateway_schema_migrations").Where("version = ?", 1).Take(&ledger).Error)
@@ -212,7 +212,6 @@ func TestGatewayMigrationsAreRepeatSafeAndRejectLedgerDrift(t *testing.T) {
 	require.NoError(t, migrations.Run(ctx, db))
 	require.Equal(t, "gateway_idempotency_and_outbox", ledger.Name)
 }
-
 
 func TestGatewayIdempotencyDifferentRequestHashReturnsOriginalRecord(t *testing.T) {
 	db, repository := newGatewayIntegrationDB(t)
