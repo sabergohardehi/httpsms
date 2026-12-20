@@ -148,7 +148,7 @@ func (repository *GormGatewayIdempotencyRepository) Store(
 const (
 	GatewayOutboxStatusPending    = "pending"
 	GatewayOutboxStatusProcessing = "processing"
-	GatewayOutboxStatusDelivered  = "delivered"
+	GatewayOutboxStatusEnqueued  = "enqueued"
 )
 
 // Find returns an unexpired idempotency record for a user/key digest.
@@ -232,8 +232,8 @@ func (repository *GormGatewayIdempotencyRepository) ClaimOutboxEvents(
 	return claimed, nil
 }
 
-// MarkOutboxDelivered completes an event only for the worker holding its lease.
-func (repository *GormGatewayIdempotencyRepository) MarkOutboxDelivered(
+// MarkOutboxEnqueued marks an event enqueued only for the worker holding its lease.
+func (repository *GormGatewayIdempotencyRepository) MarkOutboxEnqueued(
 	ctx context.Context,
 	eventID uuid.UUID,
 	workerID string,
@@ -242,14 +242,14 @@ func (repository *GormGatewayIdempotencyRepository) MarkOutboxDelivered(
 	result := repository.db.WithContext(ctx).Model(&GatewayOutboxEvent{}).
 		Where("id = ? AND status = ? AND lease_owner = ?", eventID, GatewayOutboxStatusProcessing, workerID).
 		Updates(map[string]interface{}{
-			"status": GatewayOutboxStatusDelivered,
+			"status": GatewayOutboxStatusEnqueued,
 			"lease_owner": nil,
 			"lease_until": nil,
 			"last_error_code": nil,
 			"updated_at": now,
 		})
 	if result.Error != nil {
-		return fmt.Errorf("mark outbox event delivered: %w", result.Error)
+		return fmt.Errorf("mark outbox event enqueued: %w", result.Error)
 	}
 	if result.RowsAffected != 1 {
 		return fmt.Errorf("outbox delivery lease no longer owned for event %s", eventID)
@@ -297,13 +297,13 @@ func (repository *GormGatewayIdempotencyRepository) PurgeExpiredIdempotencyRecor
 	return nil
 }
 
-// PurgeDeliveredOutboxEvents removes encrypted event snapshots after the
-// configured retention period. Pending and leased events are never purged.
-func (repository *GormGatewayIdempotencyRepository) PurgeDeliveredOutboxEvents(ctx context.Context, before time.Time) error {
+// PurgeEnqueuedOutboxEvents removes encrypted event snapshots after the
+// configured retention period once Cloud Tasks has accepted the task.
+func (repository *GormGatewayIdempotencyRepository) PurgeEnqueuedOutboxEvents(ctx context.Context, before time.Time) error {
 	if err := repository.db.WithContext(ctx).
-		Where("status = ? AND updated_at <= ?", GatewayOutboxStatusDelivered, before).
+		Where("status = ? AND updated_at <= ?", GatewayOutboxStatusEnqueued, before).
 		Delete(&GatewayOutboxEvent{}).Error; err != nil {
-		return fmt.Errorf("purge delivered outbox events: %w", err)
+		return fmt.Errorf("purge enqueued outbox events: %w", err)
 	}
 	return nil
 }
