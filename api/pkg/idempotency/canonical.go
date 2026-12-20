@@ -51,14 +51,14 @@ func CanonicalBytes(request Request) ([]byte, error) {
 	}
 
 	canonical := struct {
-		Version     int       `json:"version"`
-		From        string    `json:"from"`
-		To          string    `json:"to"`
-		Content     string    `json:"content"`
-		RequestID   string    `json:"request_id"`
-		Attachments []string  `json:"attachments"`
-		Encrypted   bool      `json:"encrypted"`
-		SendAt      *string   `json:"send_at"`
+		Version     int      `json:"version"`
+		From        string   `json:"from"`
+		To          string   `json:"to"`
+		Content     string   `json:"content"`
+		RequestID   string   `json:"request_id"`
+		Attachments []string `json:"attachments"`
+		Encrypted   bool     `json:"encrypted"`
+		SendAt      *string  `json:"send_at"`
 	}{
 		Version:     1,
 		From:        request.From,
