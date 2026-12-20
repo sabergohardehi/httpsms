@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cockroachdb/cockroach-go/v2/crdb/crdbgorm"
 	"gorm.io/gorm"
 )
 
@@ -84,7 +85,7 @@ func Run(ctx context.Context, db *gorm.DB) error {
 			continue
 		}
 
-		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := crdbgorm.ExecuteTx(ctx, db, nil, func(tx *gorm.DB) error {
 			var applied int64
 			if err := tx.Table("gateway_schema_migrations").
 				Where("version = ?", item.version).
