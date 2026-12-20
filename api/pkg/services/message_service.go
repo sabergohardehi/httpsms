@@ -532,6 +532,38 @@ func (service *MessageService) SendMessage(ctx context.Context, params MessageSe
 }
 
 
+// FindIdempotentMessage resolves a previous result before billing checks.
+// The transactional Store path still handles races after this lookup.
+func (service *MessageService) FindIdempotentMessage(
+	ctx context.Context,
+	userID entities.UserID,
+	keyHash string,
+	requestHash string,
+) (*entities.Message, bool, error) {
+	config := service.gatewaySendConfig
+	if config == nil || config.Repository == nil {
+		return nil, false, ErrIdempotencyUnavailable
+	}
+	record, err := config.Repository.Find(ctx, userID, keyHash, time.Now().UTC())
+	if err != nil {
+		return nil, false, err
+	}
+	if record == nil {
+		return nil, false, nil
+	}
+	if record.RequestHash != requestHash {
+		return nil, false, ErrIdempotencyConflict
+	}
+	message, err := service.repository.Load(ctx, userID, record.MessageID)
+	if err != nil {
+		if repositories.ErrCodeNotFound == stacktrace.GetCode(err) {
+			return nil, false, ErrIdempotencyMessageGone
+		}
+		return nil, false, fmt.Errorf("load idempotent message: %w", err)
+	}
+	return message, true, nil
+}
+
 func (service *MessageService) storeIdempotentSentMessage(
 	ctx context.Context,
 	event cloudevents.Event,
