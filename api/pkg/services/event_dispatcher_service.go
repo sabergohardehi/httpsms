@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,6 +100,27 @@ func (dispatcher *EventDispatcher) enqueue(ctx context.Context, event cloudevent
 	return queueID, err
 }
 
+// DispatchDurable enqueues an event without the in-memory timeout fallback.
+// It is intended for an outbox worker: enqueue failures must remain retryable
+// in the database, never turn into process-local timers.
+func (dispatcher *EventDispatcher) DispatchDurable(ctx context.Context, event cloudevents.Event) (string, error) {
+	ctx, span := dispatcher.tracer.Start(ctx)
+	defer span.End()
+
+	if err := event.Validate(); err != nil {
+		return "", dispatcher.tracer.WrapErrorSpan(span, stacktrace.Propagatef(err, "cannot dispatch durable event [%s]", event.ID()))
+	}
+	task, err := dispatcher.createCloudTask(event)
+	if err != nil {
+		return "", dispatcher.tracer.WrapErrorSpan(span, stacktrace.Propagatef(err, "cannot create durable task for event [%s]", event.ID()))
+	}
+	queueID, err := dispatcher.queue.Enqueue(ctx, task, 0)
+	if err != nil {
+		return queueID, dispatcher.tracer.WrapErrorSpan(span, stacktrace.Propagatef(err, "cannot enqueue durable event [%s]", event.ID()))
+	}
+	return queueID, nil
+}
+
 // Dispatch a new event by adding it to the queue to be processed async
 func (dispatcher *EventDispatcher) Dispatch(ctx context.Context, event cloudevents.Event) error {
 	ctx, span := dispatcher.tracer.Start(ctx)
@@ -168,7 +191,9 @@ func (dispatcher *EventDispatcher) createCloudTask(event cloudevents.Event) (*Pu
 		return nil, stacktrace.Propagatef(err, "cannot marshall [%T] with ID [%s]", event, event.ID())
 	}
 
+	digest := sha256.Sum256([]byte(event.ID()))
 	return &PushQueueTask{
+		Name:   "gateway-" + hex.EncodeToString(digest[:]),
 		Method: http.MethodPost,
 		URL:    dispatcher.queueConfig.ConsumerEndpoint,
 		Body:   eventContent,
