@@ -100,7 +100,7 @@ func (h *MessageHandler) PostSend(c fiber.Ctx) error {
 
 	sanitized := request.Sanitize()
 	if validationErrors := h.validator.ValidateMessageSend(ctx, h.userIDFomContext(c), sanitized); len(validationErrors) != 0 {
-		ctxLogger.Warn(stacktrace.NewErrorf("validation errors [%s] while sending message", spew.Sdump(validationErrors)))
+		ctxLogger.Warn(stacktrace.NewErrorf("message send validation failed with [%d] errors", len(validationErrors)))
 		return h.responseUnprocessableEntity(c, validationErrors, "validation errors while sending message")
 	}
 
