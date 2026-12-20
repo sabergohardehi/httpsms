@@ -38,7 +38,7 @@ jobs:
       - name: Run Gateway Unit Tests
         working-directory: ./api
         run: |
-          go test ./pkg/idempotency ./pkg/outbox -count=1
+          go test ./pkg/idempotency ./pkg/outbox ./pkg/migrations -count=1
           go test ./pkg/services -run '^(TestCreateCloudTask_UsesStableNameForEventID|TestGetSendDelayHonorsScheduledTime)$' -count=1
 
       - name: Generate Firebase Credentials
