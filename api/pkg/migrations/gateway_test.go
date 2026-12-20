@@ -4,13 +4,13 @@ import "testing"
 
 func TestValidateAppliedMigrations(t *testing.T) {
 	supported := []migration{{
-		version: 1,
-		name: "gateway_idempotency_and_outbox",
+		version:    1,
+		name:       "gateway_idempotency_and_outbox",
 		statements: []string{"CREATE TABLE example (id UUID PRIMARY KEY)"},
 	}}
 	valid := appliedMigration{
-		Version: 1,
-		Name: supported[0].name,
+		Version:  1,
+		Name:     supported[0].name,
 		Checksum: supported[0].checksum(),
 	}
 
