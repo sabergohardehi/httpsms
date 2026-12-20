@@ -151,6 +151,26 @@ const (
 	GatewayOutboxStatusDelivered  = "delivered"
 )
 
+// Find returns an unexpired idempotency record for a user/key digest.
+func (repository *GormGatewayIdempotencyRepository) Find(
+	ctx context.Context,
+	userID entities.UserID,
+	keyHash string,
+	now time.Time,
+) (*GatewayIdempotencyRecord, error) {
+	var record GatewayIdempotencyRecord
+	err := repository.db.WithContext(ctx).
+		Where("user_id = ? AND key_hash = ? AND expires_at > ?", userID, keyHash, now).
+		First(&record).Error
+	if err == gorm.ErrRecordNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find idempotency record: %w", err)
+	}
+	return &record, nil
+}
+
 // ClaimOutboxEvents atomically leases available or abandoned events to one
 // worker. Expired processing leases are recoverable after a worker crash.
 func (repository *GormGatewayIdempotencyRepository) ClaimOutboxEvents(
