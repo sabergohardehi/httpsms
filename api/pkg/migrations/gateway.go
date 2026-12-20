@@ -50,7 +50,7 @@ func (item migration) checksum() string {
 var gatewayMigrations = []migration{
 	{
 		version: 1,
-		name: "gateway_idempotency_and_outbox",
+		name:    "gateway_idempotency_and_outbox",
 		statements: []string{
 			`CREATE TABLE IF NOT EXISTS gateway_idempotency_records (
 				id UUID PRIMARY KEY,
@@ -117,7 +117,7 @@ func Run(ctx context.Context, db *gorm.DB) error {
 
 	for _, item := range gatewayMigrations {
 		var existing struct {
-			Name string
+			Name     string
 			Checksum string
 		}
 		err := db.WithContext(ctx).Table("gateway_schema_migrations").
@@ -156,9 +156,9 @@ func Run(ctx context.Context, db *gorm.DB) error {
 			}
 
 			return tx.Table("gateway_schema_migrations").Create(map[string]interface{}{
-				"version": item.version,
-				"name": item.name,
-				"checksum": item.checksum(),
+				"version":    item.version,
+				"name":       item.name,
+				"checksum":   item.checksum(),
 				"applied_at": time.Now().UTC(),
 			}).Error
 		})
