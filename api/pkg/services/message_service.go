@@ -46,14 +46,14 @@ type MessageService struct {
 
 // GatewaySendConfig configures the optional idempotent send and outbox path.
 type GatewaySendConfig struct {
-	Repository *repositories.GormGatewayIdempotencyRepository
-	EncryptionKey []byte
+	Repository           *repositories.GormGatewayIdempotencyRepository
+	EncryptionKey        []byte
 	EncryptionKeyVersion string
-	IdempotencyTTL time.Duration
+	IdempotencyTTL       time.Duration
 }
 
 var (
-	ErrIdempotencyConflict = errors.New("idempotency key conflict")
+	ErrIdempotencyConflict    = errors.New("idempotency key conflict")
 	ErrIdempotencyMessageGone = errors.New("idempotent message no longer exists")
 	ErrIdempotencyUnavailable = errors.New("idempotent sending is not configured")
 )
@@ -480,7 +480,7 @@ type MessageSendParams struct {
 	UserID            entities.UserID
 	RequestReceivedAt time.Time
 	Index             int
-	IdempotencyKeyHash string
+	IdempotencyKeyHash     string
 	IdempotencyRequestHash string
 }
 
@@ -603,49 +603,49 @@ func (service *MessageService) storeIdempotentSentMessage(
 		ttl = 24 * time.Hour
 	}
 	message := &entities.Message{
-		ID: payload.MessageID,
-		Owner: payload.Owner,
-		Contact: payload.Contact,
-		UserID: payload.UserID,
-		Content: payload.Content,
-		Attachments: payload.Attachments,
-		RequestID: payload.RequestID,
-		SIM: payload.SIM,
-		Encrypted: payload.Encrypted,
+		ID:                payload.MessageID,
+		Owner:             payload.Owner,
+		Contact:           payload.Contact,
+		UserID:            payload.UserID,
+		Content:           payload.Content,
+		Attachments:       payload.Attachments,
+		RequestID:         payload.RequestID,
+		SIM:               payload.SIM,
+		Encrypted:         payload.Encrypted,
 		ScheduledSendTime: payload.ScheduledSendTime,
-		Type: entities.MessageTypeMobileTerminated,
-		Status: entities.MessageStatusPending,
+		Type:              entities.MessageTypeMobileTerminated,
+		Status:            entities.MessageStatusPending,
 		RequestReceivedAt: payload.RequestReceivedAt,
-		CreatedAt: now,
-		UpdatedAt: now,
-		MaxSendAttempts: payload.MaxSendAttempts,
-		OrderTimestamp: payload.RequestReceivedAt,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+		MaxSendAttempts:   payload.MaxSendAttempts,
+		OrderTimestamp:    payload.RequestReceivedAt,
 	}
 	if payload.ScheduledSendTime != nil {
 		message.OrderTimestamp = *payload.ScheduledSendTime
 	}
 
 	record := repositories.GatewayIdempotencyRecord{
-		ID: uuid.New(),
-		UserID: payload.UserID,
-		KeyHash: params.IdempotencyKeyHash,
+		ID:          uuid.New(),
+		UserID:      payload.UserID,
+		KeyHash:     params.IdempotencyKeyHash,
 		RequestHash: params.IdempotencyRequestHash,
 		HashVersion: 1,
-		MessageID: payload.MessageID,
-		CreatedAt: now,
-		ExpiresAt: now.Add(ttl),
+		MessageID:   payload.MessageID,
+		CreatedAt:   now,
+		ExpiresAt:   now.Add(ttl),
 	}
 	outboxEvent := repositories.GatewayOutboxEvent{
-		ID: eventID,
-		EventType: event.Type(),
-		AggregateID: payload.MessageID,
+		ID:                eventID,
+		EventType:         event.Type(),
+		AggregateID:       payload.MessageID,
 		PayloadCiphertext: ciphertext,
 		PayloadKeyVersion: config.EncryptionKeyVersion,
-		Status: repositories.GatewayOutboxStatusPending,
-		Attempts: 0,
-		AvailableAt: now.Add(dispatchDelay),
-		CreatedAt: now,
-		UpdatedAt: now,
+		Status:            repositories.GatewayOutboxStatusPending,
+		Attempts:          0,
+		AvailableAt:       now.Add(dispatchDelay),
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 
 	stored, err := config.Repository.Store(ctx, message, record, outboxEvent)
