@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NdoleStudio/httpsms/pkg/entities"
+	"github.com/NdoleStudio/httpsms/pkg/idempotency"
 
 	"github.com/NdoleStudio/httpsms/pkg/repositories"
 	"github.com/google/uuid"
@@ -74,10 +76,14 @@ func (h *MessageHandler) RegisterPhoneAPIKeyRoutes(router fiber.Router, middlewa
 // @Accept       json
 // @Produce      json
 // @Param        payload   body requests.MessageSend  true  "Send message request payload"
+// @Param        Idempotency-Key header string false "Optional idempotency key (1-128 printable ASCII characters)"
 // @Success      200  {object}  responses.MessageResponse
 // @Failure      400  {object}  responses.BadRequest
 // @Failure 	 401  {object}	responses.Unauthorized
+// @Failure      409  {object}  responses.BadRequest
+// @Failure      410  {object}  responses.BadRequest
 // @Failure      422  {object}  responses.UnprocessableEntity
+// @Failure      503  {object}  responses.InternalServerError
 // @Failure      500  {object}  responses.InternalServerError
 // @Router       /messages/send [post]
 func (h *MessageHandler) PostSend(c fiber.Ctx) error {
@@ -88,13 +94,14 @@ func (h *MessageHandler) PostSend(c fiber.Ctx) error {
 
 	var request requests.MessageSend
 	if err := c.Bind().Body(&request); err != nil {
-		ctxLogger.Warn(stacktrace.Propagatef(err, "cannot marshall [%s] into %T", c.Body(), request))
+		ctxLogger.Warn(stacktrace.Propagatef(err, "cannot decode message send request"))
 		return h.responseBadRequest(c, err)
 	}
 
-	if errors := h.validator.ValidateMessageSend(ctx, h.userIDFomContext(c), request.Sanitize()); len(errors) != 0 {
-		ctxLogger.Warn(stacktrace.NewErrorf("validation errors [%s], while sending payload [%s]", spew.Sdump(errors), c.Body()))
-		return h.responseUnprocessableEntity(c, errors, "validation errors while sending message")
+	sanitized := request.Sanitize()
+	if validationErrors := h.validator.ValidateMessageSend(ctx, h.userIDFomContext(c), sanitized); len(validationErrors) != 0 {
+		ctxLogger.Warn(stacktrace.NewErrorf("validation errors [%s] while sending message", spew.Sdump(validationErrors)))
+		return h.responseUnprocessableEntity(c, validationErrors, "validation errors while sending message")
 	}
 
 	if msg := h.billingService.IsEntitled(ctx, h.userIDFomContext(c)); msg != nil {
@@ -102,9 +109,39 @@ func (h *MessageHandler) PostSend(c fiber.Ctx) error {
 		return h.responsePaymentRequired(c, *msg)
 	}
 
-	message, err := h.service.SendMessage(ctx, request.ToMessageSendParams(h.userIDFomContext(c), c.OriginalURL()))
+	params := request.ToMessageSendParams(h.userIDFomContext(c), c.OriginalURL())
+	if key := c.Get("Idempotency-Key"); key != "" {
+		if err := idempotency.ValidateKey(key); err != nil {
+			return h.responseBadRequest(c, err)
+		}
+		requestHash, err := idempotency.HashRequest(idempotency.Request{
+			From: sanitized.From,
+			To: sanitized.To,
+			Content: sanitized.Content,
+			Attachments: sanitized.Attachments,
+			Encrypted: sanitized.Encrypted,
+			SendAt: sanitized.SendAt,
+		})
+		if err != nil {
+			ctxLogger.Error(stacktrace.Propagatef(err, "cannot canonicalize idempotent send request"))
+			return h.responseInternalServerError(c)
+		}
+		params.IdempotencyKeyHash = idempotency.HashKey(key)
+		params.IdempotencyRequestHash = requestHash
+	}
+
+	message, err := h.service.SendMessage(ctx, params)
+	if errors.Is(err, services.ErrIdempotencyConflict) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"message": "Idempotency-Key was already used with a different request"})
+	}
+	if errors.Is(err, services.ErrIdempotencyMessageGone) {
+		return c.Status(fiber.StatusGone).JSON(fiber.Map{"message": "The original message for this Idempotency-Key no longer exists"})
+	}
+	if errors.Is(err, services.ErrIdempotencyUnavailable) {
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"message": "Idempotent sending is not enabled on this server"})
+	}
 	if err != nil {
-		ctxLogger.Error(stacktrace.Propagatef(err, "cannot send message with paylod [%s]", c.Body()))
+		ctxLogger.Error(stacktrace.Propagatef(err, "cannot send message"))
 		return h.responseInternalServerError(c)
 	}
 
