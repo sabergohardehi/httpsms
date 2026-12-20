@@ -51,7 +51,29 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := container.App().Listen(
+	app := container.App()
+	if os.Getenv("GATEWAY_OUTBOX_WORKER_ENABLED") == "true" {
+		worker, err := container.GatewayOutboxWorker()
+		if err != nil {
+			container.Logger().Fatal(stacktrace.Propagatef(err, "cannot initialize Gateway outbox worker"))
+		}
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				if _, err := worker.RunOnce(ctx); err != nil {
+					container.Logger().Error(stacktrace.Propagatef(err, "Gateway outbox worker batch failed"))
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
+
+	if err := app.Listen(
 		fmt.Sprintf("%s:%s", os.Getenv("APP_HOST"), os.Getenv("APP_PORT")),
 		fiber.ListenConfig{GracefulContext: ctx, ShutdownTimeout: 5 * time.Second},
 	); err != nil {
