@@ -18,6 +18,29 @@ type migration struct {
 	statements []string
 }
 
+type appliedMigration struct {
+	Version  int64
+	Name     string
+	Checksum string
+}
+
+func validateAppliedMigrations(applied []appliedMigration, supported []migration) error {
+	known := make(map[int64]migration, len(supported))
+	for _, item := range supported {
+		known[item.version] = item
+	}
+	for _, row := range applied {
+		item, ok := known[row.Version]
+		if !ok {
+			return fmt.Errorf("database contains unsupported Gateway migration version %d", row.Version)
+		}
+		if row.Name != item.name || row.Checksum != item.checksum() {
+			return fmt.Errorf("gateway migration version %d checksum/name mismatch; refusing to continue", row.Version)
+		}
+	}
+	return nil
+}
+
 func (item migration) checksum() string {
 	content := fmt.Sprintf("%d:%s:%s", item.version, item.name, strings.Join(item.statements, "\n"))
 	sum := sha256.Sum256([]byte(content))
@@ -81,6 +104,15 @@ func Run(ctx context.Context, db *gorm.DB) error {
 		applied_at TIMESTAMPTZ NOT NULL
 	)`).Error; err != nil {
 		return fmt.Errorf("gateway migrations: create ledger: %w", err)
+	}
+
+	var applied []appliedMigration
+	if err := db.WithContext(ctx).Table("gateway_schema_migrations").
+		Select("version, name, checksum").Find(&applied).Error; err != nil {
+		return fmt.Errorf("gateway migrations: inspect applied versions: %w", err)
+	}
+	if err := validateAppliedMigrations(applied, gatewayMigrations); err != nil {
+		return err
 	}
 
 	for _, item := range gatewayMigrations {
