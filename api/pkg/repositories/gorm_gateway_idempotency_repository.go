@@ -37,7 +37,10 @@ type GatewayOutboxEvent struct {
 	PayloadKeyVersion string    `gorm:"column:payload_key_version"`
 	Status            string    `gorm:"column:status"`
 	Attempts          int       `gorm:"column:attempts"`
-	AvailableAt       time.Time `gorm:"column:available_at"`
+	AvailableAt       time.Time  `gorm:"column:available_at"`
+	LeaseOwner        *string    `gorm:"column:lease_owner"`
+	LeaseUntil        *time.Time `gorm:"column:lease_until"`
+	LastErrorCode     *string    `gorm:"column:last_error_code"`
 	CreatedAt         time.Time `gorm:"column:created_at"`
 	UpdatedAt         time.Time `gorm:"column:updated_at"`
 }
